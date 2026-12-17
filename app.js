@@ -72,6 +72,7 @@ const I = {
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/>',
   play: '<path d="M7 4.5v15l12.5-7.5Z"/>',
   coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
@@ -1222,14 +1223,32 @@ function sizePick(i) {
   }).join('')}</div>
   <p class="sub" style="margin-top:14px">Штрихкод размера ${p.sizes[0]}: <span class="mono">${p.bc[0]}</span> — сканер на кассе сразу добавит нужный размер в чек.</p>`);
 }
-function checkout() {
+/* Терминал: касса сама отправляет сумму на Kaspi / Halyk и ждёт ответ (в демо — имитация) */
+const TERM = { kaspi: { n: 'Kaspi', m: 'Kaspi Smart POS' }, halyk: { n: 'Halyk', m: 'Halyk POS' } };
+let TP = 0;
+function termModal(tot) {
+  const b = PACC[S.pay], T = TERM[b], qr = /QR/.test(S.pay), tok = ++TP, op = String(Date.now()).slice(-7);
+  const how = qr ? 'Клиент сканирует QR в приложении' : S.pay === 'Kaspi Red' ? 'Клиент подтверждает Kaspi Red в приложении' : 'Клиент прикладывает карту';
+  const st = ['Сумма отправлена на терминал', how, 'Терминал подтвердил оплату'];
+  sheet(`Оплата через терминал ${T.n}`, `${locN(S.pt)} · ${esc(S.pay)} · касса сама передала сумму — вручную вводить не нужно`, `<div class="tw">
+    <div class="term ${b}"><div class="tsc"><div class="tb">${T.m}</div><div class="ta">${tg(tot)}</div><div class="tq" id="tq">${qr ? `<svg viewBox="0 0 21 21" aria-hidden="true">${Array.from({ length: 441 }, (_, i) => { const x = i % 21, y = i / 21 | 0, f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13), r = f ? ((x % 14 === 0 || x % 14 === 6 || y % 14 === 0 || y % 14 === 6) || (x % 14 > 1 && x % 14 < 5 && y % 14 > 1 && y % 14 < 5)) : ((x * 7 + y * 13 + x * y + tot) % 5 < 2); return r ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ''; }).join('')}</svg>` : ic('card', 54)}</div><div class="tm" id="tm">Связь с кассой…</div></div><div class="tk"><i></i><i></i><i></i></div></div>
+    <div class="tst"><ol class="stp" id="tst">${st.map((x, i) => `<li class="${i ? '' : 'cur'}">${x}</li>`).join('')}</ol>
+      <p class="sub" style="margin:14px 0 0">В рабочей версии касса и терминал в одной сети: сумма уходит на терминал сама, а ответ «оплачено» закрывает чек и сразу попадает в отчёт по счёту ${T.n}.</p>
+      <div class="ta2"><button class="btn ghost" data-act="tcan">Отменить оплату</button></div></div></div>`);
+  const live = () => TP === tok && !modal.hidden && $('#tst');
+  const set = (k, m) => { if (!live()) return 0; $$('#tst li').forEach((li, i) => li.className = i < k ? 'dn' : i === k ? 'cur' : ''); $('#tm').textContent = m; return 1; };
+  setTimeout(() => set(1, qr ? 'Отсканируйте QR' : S.pay === 'Kaspi Red' ? 'Подтвердите в Kaspi.kz' : 'Приложите карту'), 900);
+  setTimeout(() => { if (set(3, 'Оплачено ✓')) { $('.term').classList.add('paid'); setTimeout(() => { if (live()) { TP++; closeM(); checkout(op); } }, 900); } }, 3400);
+}
+function checkout(op) {
   if (!S.cart.length) return;
   if (!S.sid) return needSel('Выберите, кто продаёт — чек запишется на этого продавца');
   const L = posLoc(), cl = curCl(), bu = bonusUse(), tot = cartTot() - bu;
   if (S.pay === 'Наличные' && S.cash && +S.cash < tot) { toast(`${ic('alert', 16)}Наличных не хватает: нужно ещё ${tg(tot - S.cash)}`); return; }
+  if (S.pay !== 'Наличные' && typeof op !== 'string') { if (!modal.hidden && $('.tw')) return; return termModal(tot); }
   const items = S.cart.map(c => { const p = PR[c.i], was = p.st[L][c.k]; p.st[L][c.k] = Math.max(0, was - c.q); p.sold += c.q; return { i: c.i, sz: p.sizes[c.k], k: c.k, q: c.q, pr: p.p, was }; });
   DS[TODAY - 1][S.pt] += tot;
-  const r = { no: ++DB.no, t: nowHM(), c: S.pt, sel: S.sid, items, disc: cartDisc(), dp: S.disc, bu, cl: cl ? cl.n : '', bn: cl ? Math.round(tot * BON / 10) * 10 : 0, pay: S.pay, ph: cl ? cl.ph : '', src: cl ? cl.src || '' : S.src, cash: S.pay === 'Наличные' ? +S.cash || 0 : 0, s: tot, nw: 1 };
+  const r = { no: ++DB.no, t: nowHM(), c: S.pt, sel: S.sid, items, disc: cartDisc(), dp: S.disc, bu, cl: cl ? cl.n : '', bn: cl ? Math.round(tot * BON / 10) * 10 : 0, pay: S.pay, ph: cl ? cl.ph : '', src: cl ? cl.src || '' : S.src, cash: S.pay === 'Наличные' ? +S.cash || 0 : 0, s: tot, nw: 1, op: typeof op === 'string' ? op : '' };
   RC.unshift(r);
   if (cl) { cl.bn = cl.bn - bu + r.bn; cl.sp += tot; cl.vs++; cl.last = 'сегодня'; }
   ev('sel', r.sel, `пробил чек №${r.no} на ${tg(tot)} · ${locN(S.pt)}`);
@@ -1244,10 +1263,11 @@ function rcModal(no, fresh) {
     <div class="rm"><span>Чек №${r.no}</span><span>${r.dt || TODAY + '.12.2026'} ${r.t}</span></div><div class="rm"><span>Продавец</span><span>${esc(r.sel)}</span></div><hr>
     ${r.items.map(x => { const p = PR[x.i]; return `<div class="rl"><span>${esc(p.n)}, ${esc(p.col.toLowerCase())}<small>${p.art} · размер ${x.sz}${x.q > 1 ? ` · ${x.q} × ${tg(x.pr)}` : ''}</small></span><b>${tg(x.q * x.pr)}</b></div>`; }).join('')}<hr>
     ${r.disc || r.bu ? `<div class="rm"><span>Сумма</span><span>${tg(sub)}</span></div>` : ''}${r.disc ? `<div class="rm"><span>Скидка ${r.dp || ''}%</span><span>−${tg(r.disc)}</span></div>` : ''}${r.bu ? `<div class="rm"><span>Оплачено бонусами</span><span>−${tg(r.bu)}</span></div>` : ''}
-    <div class="rt"><span>ИТОГО</span><span>${tg(r.s)}</span></div><div class="rm"><span>${esc(r.pay)}</span><span>${tg(r.cash || r.s)}</span></div>
+    <div class="rt"><span>ИТОГО</span><span>${tg(r.s)}</span></div><div class="rm"><span>${esc(r.pay)}</span><span>${tg(r.cash || r.s)}</span></div>${r.op ? `<div class="rm"><span>Терминал ${TERM[PACC[r.pay]].n}</span><span>оп. ${r.op}</span></div>` : ''}
     ${r.cash > r.s ? `<div class="rm"><span>Сдача</span><span>${tg(r.cash - r.s)}</span></div>` : ''}
     ${r.cl ? `<hr><div class="rm"><span>Клиент</span><span>${esc(r.cl)}</span></div>${r.bn ? `<div class="rm"><span>Начислено бонусов</span><span>+${tg(r.bn)}</span></div>` : ''}` : ''}${r.ret ? `<div class="rv">ВОЗВРАТ · ${r.ret}</div>` : ''}<p class="rf">Обмен и возврат — 14 дней с чеком и бирками.<br>Спасибо за покупку!</p></div>`;
   const side = fresh ? `<div class="rs"><div class="ok">${ic('check', 22)}</div><h3>Оплачено ${tg(r.s)}</h3><p class="sub">Чек записан. Вот что изменилось в системе:</p>
+      ${r.op ? `<div class="li"><span class="ico good">${ic('card', 18)}</span><div class="tx"><b>Терминал ${TERM[PACC[r.pay]].n} подтвердил оплату</b><span>${esc(r.pay)} · операция ${r.op} · ${tg(r.s)} — уже в «Касса и счета» на счёте ${TERM[PACC[r.pay]].n}</span></div></div>` : ''}
       <div class="li"><span class="ico good">${ic('box', 18)}</span><div class="tx"><b>Остатки «${locN(L)}»</b><span>${r.items.map(x => `${esc(PR[x.i].n)} ${x.sz}: ${x.was} → ${PR[x.i].st[L][x.k]}`).join('<br>')}</span></div></div>
       <div class="li"><span class="ico info">${ic('bag', 18)}</span><div class="tx"><b>Выручка сегодня</b><span>${tg(dayTot(TODAY))} — уже на обзоре и в отчётах</span></div></div>
       ${crBy(r.src) ? `<div class="li"><span class="ico warn">${ic('target', 18)}</span><div class="tx"><b>Окупаемость рекламы</b><span>Продажа засчитана кампании «${esc(srcName(r.src))}»</span></div></div>` : ''}
@@ -1986,7 +2006,7 @@ function demoSale() {
     ['Ищет клиента в базе по номеру телефона', async () => { await dType('#cph', dg(cl.ph).slice(-6), 150); await zz(600); await dHit('#csug [data-act="clp"]', () => pickCl(cl.id)); }],
     ['Клиенту начисляется 2% бонусами с покупки', async () => { const e = $('#cart .tt .bn'); if (e) { e.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); e.classList.add('dhit'); await zz(1500); e.classList.remove('dhit'); } }],
     [`Выбирает оплату: ${pay}`, async () => { await dHit(`#cart [data-act="payw"][data-arg="${pay}"]`); if (pay === 'Наличные') { await dType('#ccash', String(Math.ceil(payTot() / 5000) * 5000), 120); await zz(800); } }],
-    ['Оплачено — чек печатается, остаток и отчёты обновились', async () => { await dHit('#cart .btn.pay'); await zz(3200); }],
+    [pay === 'Наличные' ? 'Оплачено — чек печатается, остаток и отчёты обновились' : `Сумма сама ушла на терминал ${TERM[PACC[pay]].n} — клиент оплачивает`, async () => { await dHit('#cart .btn.pay'); if (pay !== 'Наличные') { for (let t = 0; t < 30 && !$('.dlg [data-act="nextc"]'); t++) { if (!DEMO.on) throw 0; await zz(250); } demoCap('Терминал подтвердил оплату — чек пробит, остаток и отчёты обновились', 8, 9); } await zz(3000); }],
     ['Следующий покупатель', () => dHit('.dlg [data-act="nextc"]', () => ACT.nextc())]
   ], sec => `Продажа пробита за ${sec} сек: 2 вещи, клиент, бонусы, ${pay}`);
   if (S.s !== 'pos') { go('pos'); setTimeout(() => { Object.assign(S, { cart: [], disc: 0, cl: null, ph: '', bu: false, sid: null, pq: '' }); upCart(); run(); }, 900); }
@@ -2075,6 +2095,7 @@ const ACT = {
   disc: d => { S.disc = +d; upCart(); },
   payw: p => { S.pay = p; upCart(); },
   ckout: () => checkout(),
+  tcan: () => { TP++; closeM(); toast(`${ic('alert', 16)}Оплата на терминале отменена — чек не пробит, корзина на месте`); },
   dsale: () => demoSale(),
   dlead: m => demoLead(m),
   dstop: () => { DEMO.on = 0; demoCap(''); },
