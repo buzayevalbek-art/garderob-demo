@@ -69,6 +69,8 @@ const I = {
   pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  down: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
 };
 const ic = (n, s = 18) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
@@ -137,6 +139,8 @@ const PR = [
   LOC.forEach(l => { st[l.id] = sizes.map((s, k) => Math.round(rnd() * (l.id === 'wh' ? 15 : 6.2) * m * (one ? 2.4 : 0.5 + 0.9 * Math.sin(Math.PI * (k + 0.5) / sizes.length)))); });
   return { i, art: 'MN-' + (1001 + i), n, cat, col, hex, b, p, sizes, st, bc: sizes.map((s, k) => ean(i, k)), sold: Math.max(3, ri(one ? 10 : 6, one ? 44 : 34) - (p > 40000 ? 8 : 0)), nw: i % 7 === 0 };
 });
+// хиты декабря распродаются быстрее остальных — их пора дозаказывать
+[[0, .3], [1, .55], [5, .25], [11, .15], [14, .35], [18, .3], [23, .12], [27, .1], [34, .4]].forEach(([i, f]) => LOC.forEach(l => { PR[i].st[l.id] = PR[i].st[l.id].map(q => Math.round(q * f)); }));
 PR[0].st.p2 = [0, 1, 0, 0, 0]; PR[5].st.p1 = [0, 0, 1, 0, 0, 0]; PR[9].st.p3 = [0, 0, 0, 1, 0]; PR[14].st.p2 = [1, 0, 0, 0, 0, 0];
 PR[1].sold = 29; PR[14].sold = 44; PR[23].sold = 66; PR[9].sold = 39; PR[27].sold = 26;
 const BC = {}; PR.forEach(p => p.bc.forEach((c, k) => { BC[c] = [p.i, p.sizes[k]]; }));
@@ -170,14 +174,129 @@ const decRev = () => CH.reduce((a, c) => a + chRev(c.id), 0);
 const decChk = () => sum(DS.map((x, k) => dayChk(k + 1)));
 const fcRev = () => decRev() / (TODAY - 1 + PART) * DAYS;
 
+/* История по дням: октябрь, ноябрь и декабрь — для фильтра по датам */
+const MNG = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const MNS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const HIST = (() => {
+  let z = 1217; const r = () => { z = z * 16807 % 2147483647; return z / 2147483647; };
+  const out = [];
+  [[9, 31, 28.9e6], [10, 30, 30.2e6]].forEach(([m, n, tot]) => {
+    const a = [];
+    for (let d = 1; d <= n; d++) {
+      const w = new Date(2026, m, d).getDay(), f = (w === 6 || w === 0 ? 1.38 : w === 5 ? 1.12 : 1) * (1 + d * 0.01);
+      const o = { m, d };
+      [['p1', 300e3], ['p2', 430e3], ['p3', 210e3], ['on', 175e3]].forEach(([c, b]) => { o[c] = b * f * (0.82 + r() * 0.36); });
+      a.push(o);
+    }
+    const k = tot / sum(a.map(o => o.p1 + o.p2 + o.p3 + o.on));
+    a.forEach(o => ['p1', 'p2', 'p3', 'on'].forEach(c => { o[c] = Math.round(o[c] * k / 100) * 100; }));
+    out.push(...a);
+  });
+  return out;
+})();
+const H0 = HIST.length;                       // индекс 1 декабря
+const TI = () => H0 + TODAY - 1;              // индекс сегодняшнего дня
+const hd = i => i < H0 ? HIST[i] : DS[i - H0];
+const hDate = i => i < H0 ? new Date(2026, HIST[i].m, HIST[i].d) : new Date(2026, 11, i - H0 + 1);
+const hTot = i => CH.reduce((a, c) => a + hd(i)[c.id], 0);
+const hChk = i => CH.reduce((a, c) => a + chk(c.id, hd(i)[c.id]), 0);
+const hWd = i => WD[(hDate(i).getDay() + 6) % 7];
+const iso = i => { const t = hDate(i); return `2026-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
+const isoI = s => { const [, m, d] = String(s).split('-').map(Number); return m === 12 ? H0 + d - 1 : m === 11 ? 31 + d - 1 : m === 10 ? d - 1 : NaN; };
+const dTxt = i => { const t = hDate(i); return `${t.getDate()} ${MNG[t.getMonth()]}`; };
+const rngTxt = (a, b) => { if (a === b) return dTxt(a); const x = hDate(a), y = hDate(b); return x.getMonth() === y.getMonth() ? `${x.getDate()}–${y.getDate()} ${MNG[y.getMonth()]}` : `${dTxt(a)} – ${dTxt(b)}`; };
+const mStart = i => i >= H0 ? H0 : i >= 31 ? 31 : 0;
+const mEnd = i => i >= H0 ? TI() : i >= 31 ? 60 : 30;
+
+/* Периоды: у обзора и у продаж свой выбор */
+const PERS = [['today', 'Сегодня'], ['yday', 'Вчера'], ['w7', '7 дней'], ['d30', '30 дней'], ['mon', 'Декабрь'], ['pmon', 'Ноябрь']];
+function per(sc) {
+  const o = S.pr[sc], k = o.k, t = TI();
+  let a = H0, b = t, tt = 'за декабрь';
+  if (k === 'today') { a = b = t; tt = 'сегодня'; }
+  else if (k === 'yday') { a = b = t - 1; tt = 'вчера'; }
+  else if (k === 'w7') { a = t - 6; tt = 'за 7 дней'; }
+  else if (k === 'd30') { a = t - 29; tt = 'за 30 дней'; }
+  else if (k === 'pmon') { a = 31; b = 60; tt = 'за ноябрь'; }
+  else if (k === 'cust') { a = Math.max(0, Math.min(t, o.a)); b = Math.max(a, Math.min(t, o.b)); tt = a === b ? (a === t ? 'сегодня' : `за ${dTxt(a)}`) : 'за период'; }
+  const n = b - a + 1, P = { k, a, b, n, t: tt, r: rngTxt(a, b), now: b === t };
+  // с чем сравниваем
+  if (n === 1) { P.pa = P.pb = a - 7; P.cl = `к ${WDA[hDate(a).getDay()]}`; P.cp = `Прошлый ${hWd(a).toLowerCase()}`; }
+  else if (k === 'mon') { P.pa = 31; P.pb = 31 + n - 1; P.cl = 'к ноябрю'; P.cp = `Ноябрь, 1–${n} число`; }
+  else if (k === 'pmon') { P.pa = 0; P.pb = 29; P.cl = 'к октябрю'; P.cp = 'Октябрь'; }
+  else { P.pa = a - n; P.pb = a - 1; P.cl = `к прошлым ${n} дн`; P.cp = `Прошлые ${n} ${plw(n, 'день', 'дня', 'дней')}`; }
+  if (P.pa < 0) P.pa = null;
+  P.days = n - (P.now ? 1 - PART : 0);       // сегодняшний день ещё идёт
+  return P;
+}
+function agg(a, b) {
+  const o = { rev: 0, ck: 0, n: b - a + 1, by: {} };
+  CH.forEach(c => { o.by[c.id] = { v: 0, k: 0 }; });
+  for (let i = a; i <= b; i++) CH.forEach(c => { const v = hd(i)[c.id]; o.by[c.id].v += v; o.by[c.id].k += chk(c.id, v); });
+  CH.forEach(c => { o.rev += o.by[c.id].v; o.ck += o.by[c.id].k; });
+  return o;
+}
+function prevRev(P) {
+  if (P.pa === null) return 0;
+  let s = 0; for (let i = P.pa; i <= P.pb; i++) s += hTot(i) * (P.now && i === P.pb ? PART : 1);
+  return s;
+}
+const mOf = i => hDate(i).getMonth();
+const dayAd = i => { const m = mOf(i); return m === 11 ? adTot(CR).sp / TODAY : m === 10 ? NOV.ad / 30 : MON[9].ad / 31; };
+const dayOx = i => { const m = mOf(i); return m === 11 ? sum(EXP.map(e => e.v)) / TODAY : m === 10 ? sum(NOV.ex) / 30 : MON[9].ox / 31; };
+function perMoney(P, rev) {
+  let ad = 0, ox = 0;
+  for (let i = P.a; i <= P.b; i++) { const f = i === TI() ? PART : 1; ad += dayAd(i) * f; ox += dayOx(i) * f; }
+  const share = adTot(paid(CR)).rv / Math.max(1, decRev()), arv = rev * share;
+  return { ad, ox, net: rev * (GM - TAX - COM) - ad - ox, arv, romi: ad ? (arv * GM - ad) / ad * 100 : 0 };
+}
+const money = v => Math.abs(v) >= 1e6 ? mln(v) : tg(v);
+const mF = v => Math.abs(v) >= 1e6 ? 'mln' : 'tg';
+function base30() { let s = 0; for (let i = TI() - 30; i < TI(); i++) s += hTot(i); return s || 1; }
+function pUnits(p, a, b, B) { let s = 0; for (let i = a; i <= b; i++) s += hTot(i); return Math.round(p.sold * s / (B || base30())); }
+function perBar(sc) {
+  const P = per(sc), k = S.pr[sc].k;
+  return `<div class="perb"><span class="plb">${ic('cal', 16)}Период</span><div class="chips">${PERS.map(([id, t]) => chip(k === id, 'per', sc + ':' + id, t)).join('')}${chip(k === 'cust', 'perc', sc, k === 'cust' ? P.r : 'Свой период')}</div><span class="sub">${P.r}${P.n > 1 ? ` · ${P.n} ${plw(P.n, 'день', 'дня', 'дней')}` : `, ${hWd(P.a).toLowerCase()}`}</span></div>`;
+}
+function perForm(sc) {
+  const P = per(sc);
+  form('Свой период', 'Выберите даты: можно смотреть с 1 октября по сегодня.', [{ k: 'a', l: 'С какого дня', t: 'date', v: iso(P.a) }, { k: 'b', l: 'По какой день', t: 'date', v: iso(P.b) }], d => {
+    let a = isoI(d.a), b = isoI(d.b);
+    if (isNaN(a) || isNaN(b)) { toast(`${ic('alert', 16)}Данные есть с 1 октября по сегодня`); return; }
+    if (a > b) [a, b] = [b, a];
+    S.pr[sc] = { k: 'cust', a: Math.max(0, a), b: Math.min(TI(), b) }; render();
+  }, frm => {
+    $$('input[type=date]', frm).forEach(x => { x.min = iso(0); x.max = iso(TI()); });
+    const sb = $('button[type=submit]', frm); if (sb) sb.innerHTML = `${ic('check', 16)}Показать`;
+  });
+}
+/* Чеки прошлых дней — копии из кассы */
+const RCX = {};
+function rcDay(i) {
+  if (RCX[i]) return RCX[i];
+  let z = 7919 + i * 131; const r = () => { z = z * 16807 % 2147483647; return z / 2147483647; };
+  let last = NO0 - hChk(TI()); for (let j = i + 1; j < TI(); j++) last -= hChk(j);
+  const dt = hDate(i), a = []; let m = 20 * 60 + 55;
+  for (let k = 0; k < 8; k++) {
+    m -= 6 + Math.floor(r() * 26);
+    const c = CH[Math.floor(r() * 4)].id, n = r() < 0.35 ? 2 : 1, items = [];
+    for (let q = 0; q < n; q++) { const p = PR[Math.floor(r() * PR.length)]; items.push({ i: p.i, sz: p.sizes[Math.floor(r() * p.sizes.length)], q: 1, pr: p.p }); }
+    const rc = { no: last - k, t: `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, c, sel: SELLER[c], items, disc: 0, pay: PAY[Math.floor(r() * 4)], ph: '', src: '', dt: `${pad(dt.getDate())}.${pad(dt.getMonth() + 1)}.2026` };
+    rc.s = rcSum(rc); a.push(rc);
+  }
+  return (RCX[i] = a);
+}
+const findRc = no => RC.find(x => x.no === no) || Object.values(RCX).flat().find(x => x.no === no);
+
 /* Чеки сегодня */
 const PAY = ['Kaspi QR', 'Наличные', 'Карта', 'Kaspi Red'];
 const rcSum = r => sum(r.items.map(x => x.q * x.pr)) - (r.disc || 0);
+const NO0 = 7052;
 const RC = [
   ['15:36', 'p2', [[0, 'L']], 'Kaspi QR'], ['15:21', 'p1', [[19, 'M'], [23, 'L']], 'Kaspi QR'], ['15:12', 'on', [[5, '50']], 'Kaspi QR'], ['14:58', 'p3', [[22, 'XL'], [24, 'L']], 'Наличные'],
   ['14:40', 'p2', [[27, '43'], [31, 'ONE']], 'Карта'], ['14:27', 'p1', [[14, '32']], 'Kaspi Red'], ['14:05', 'p3', [[23, 'M']], 'Kaspi QR'], ['13:48', 'on', [[1, 'XL']], 'Kaspi QR'], ['13:30', 'p2', [[9, 'L'], [16, '33']], 'Kaspi QR']
-].map(([t0, c, it, pay], k) => { const m = Math.max(600, +HOUR.slice(0, 2) * 60 + +HOUR.slice(3) - [4, 19, 28, 42, 60, 73, 95, 112, 130][k]), t = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; const r = { no: 1052 - k, t, c, sel: SELLER[c], items: it.map(([i, sz]) => ({ i, sz, q: 1, pr: PR[i].p })), disc: 0, pay, ph: '', src: '' }; r.s = rcSum(r); return r; });
-const DB = { no: 1052 };
+].map(([t0, c, it, pay], k) => { const m = Math.max(600, +HOUR.slice(0, 2) * 60 + +HOUR.slice(3) - [4, 19, 28, 42, 60, 73, 95, 112, 130][k]), t = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; const r = { no: NO0 - k, t, c, sel: SELLER[c], items: it.map(([i, sz]) => ({ i, sz, q: 1, pr: PR[i].p })), disc: 0, pay, ph: '', src: '' }; r.s = rcSum(r); return r; });
+const DB = { no: NO0 };
 
 /* Реклама и сквозная аналитика, декабрь 1–17 */
 const CR = [
@@ -265,7 +384,7 @@ const plNov = () => pnl(NOV.rev, NOV.ad, NOV.ex);
 const CASH = { bank: 8920000, kaspi: 3410000, box: 640000 };
 
 /* ===== Состояние ===== */
-const S = { v: 4, s: 'dash', role: null, cid: null, cf: 'all', fn: 'del', rv: null, wpt: 'p2', pt: 'p2', cart: [], disc: 0, pay: 'Kaspi QR', ph: '', src: '', cash: '', pq: '', pcat: 'Все', loc: 'all', cat: 'Все', sq: '', q: '', ch: 'Все', sel: 'c1', mode: 'days', lch: 'Все' };
+const S = { v: 4, s: 'dash', role: null, cid: null, cf: 'all', fn: 'del', rv: null, wpt: 'p2', pt: 'p2', cart: [], disc: 0, pay: 'Kaspi QR', ph: '', src: '', cash: '', pq: '', pcat: 'Все', loc: 'all', cat: 'Все', sq: '', q: '', ch: 'Все', sel: 'c1', mode: 'days', lch: 'Все', pr: { dash: { k: 'today' }, sales: { k: 'mon' } }, rcv: 30 };
 const LAST = {};
 let NAV = []; // меню задаёт кабинет: ROLES[...].nav
 
@@ -312,51 +431,54 @@ const stB = l => badge(stN(l), STC[l.st]);
 /* ===== Разделы ===== */
 const VIEWS = {
   dash() {
-    const t = dayTot(TODAY), ck = dayChk(TODAY), wk = dayTot(TODAY - 7) * PART, dd = (t / wk - 1) * 100;
-    const m = decRev(), fc = fcRev(), pl = plDec(), ad = adTot(paid(CR)), r = (ad.rv * GM - ad.sp) / ad.sp * 100;
+    const P = per('dash'), A = agg(P.a, P.b), t = TI(), B = base30();
+    const tt = dayTot(TODAY), ck = dayChk(TODAY), pv = prevRev(P), dd = pv ? (A.rev / pv - 1) * 100 : null;
+    const m = decRev(), fc = fcRev(), M = perMoney(P, A.rev);
     const units = sum(LOC.map(l => locQ(l.id))), cost = sum(LOC.map(l => locC(l.id))), ret = sum(LOC.map(l => locR(l.id)));
-    const nl = LD.filter(l => l.st === 0).length, lw = lowList(), mx = Math.max(...CH.map(c => DS[TODAY - 1][c.id]));
-    const top = [...PR].sort((a, b) => b.sold - a.sold).slice(0, 5);
-    const all = adTot(CR);
+    const nl = LD.filter(l => l.st === 0).length, lw = lowList(), mx = Math.max(1, ...CH.map(c => A.by[c.id].v));
+    const top = PR.map(p => ({ p, u: pUnits(p, P.a, P.b, B) })).sort((x, y) => y.u * y.p.p - x.u * x.p.p).slice(0, 5);
+    const all = adTot(CR), f = A.rev / Math.max(1, m), RO = reoAll(), ru = RO.filter(r => r.urg === 2).length;
     const att = [
       ...lw.slice(0, 2).map(p => ({ i: 'alert', c: 'bad', b: `${p.n} заканчивается`, s: lowPts(p).map(l => `${l.n}: ${qty(p, l.id)} шт`).join(' · ') + ` · на складе ${qty(p, 'wh')}`, a: 'prod', g: p.i })),
+      ...(RO.length ? [{ i: 'truck', c: ru ? 'bad' : 'warn', b: `${RO.length} ${plw(RO.length, 'модель пора', 'модели пора', 'моделей пора')} дозаказать`, s: `${ru ? `${ru} закончатся раньше, чем придёт партия · ` : ''}${num(sum(RO.map(r => r.q)))} вещей на ${money(sum(RO.map(r => r.sum)))} по закупу`, a: 'go', g: 'reorder' }] : []),
       { i: 'inbox', c: 'info', b: `${nl} ${plw(nl, 'заявка ждёт', 'заявки ждут', 'заявок ждут')} ответа`, s: 'Самая старая — 26 минут. Норма — до 10 минут', a: 'go', g: 'leads' },
-      { i: 'target', c: 'warn', b: 'TikTok «Образ дня» не окупается', s: `Вложили ${tg(190000)}, вернули ${tg(150000)} выручки · ROMI ${sgn(romi(CR[4]))}`, a: 'pick', g: 'c5' },
-      (PU.some(p => p.st === 'В пути') ? { i: 'truck', c: 'warn', b: 'Партия из Стамбула в пути', s: `240 вещей · долг поставщику ${tg(1460000)}`, a: 'go', g: 'money' } : { i: 'box', c: 'good', b: 'Партия из Стамбула принята складом', s: (EV.find(e => e.r === 'wh') || { x: '' }).x, a: 'go', g: 'team' })
+      { i: 'target', c: 'warn', b: 'TikTok «Образ дня» не окупается', s: `Вложили ${tg(190000)}, вернули ${tg(150000)} выручки · ROMI ${sgn(romi(CR[4]))}`, a: 'pick', g: 'c5' }
     ];
-    return `<div class="ph"><div><h1>${+HOUR.slice(0, 2) < 12 ? 'Доброе утро' : +HOUR.slice(0, 2) < 18 ? 'Добрый день' : 'Добрый вечер'}</h1><p>${DAYNAME[0].toUpperCase() + DAYNAME.slice(1)}, ${DTXT}. К ${HOUR} — ${ck} ${plw(ck, 'чек', 'чека', 'чеков')} на ${tg(t)}, ${nl} ${plw(nl, 'новая заявка', 'новые заявки', 'новых заявок')} с рекламы, ${lw.length} ${plw(lw.length, 'модель заканчивается', 'модели заканчиваются', 'моделей заканчиваются')} в точках.</p></div>
+    const cA = P.n === 1 ? mStart(P.a) : P.a, cB = P.n === 1 ? mEnd(P.a) : P.b;
+    const T1 = P.t[0].toUpperCase() + P.t.slice(1);
+    return `<div class="ph"><div><h1>${+HOUR.slice(0, 2) < 12 ? 'Доброе утро' : +HOUR.slice(0, 2) < 18 ? 'Добрый день' : 'Добрый вечер'}</h1><p>${DAYNAME[0].toUpperCase() + DAYNAME.slice(1)}, ${DTXT}. К ${HOUR} — ${ck} ${plw(ck, 'чек', 'чека', 'чеков')} на ${tg(tt)}, ${nl} ${plw(nl, 'новая заявка', 'новые заявки', 'новых заявок')} с рекламы, ${lw.length} ${plw(lw.length, 'модель заканчивается', 'модели заканчиваются', 'моделей заканчиваются')} в точках.</p></div>
       <div class="pa"><span class="badge">${ic('eye', 14)}Кабинет владельца · только просмотр</span></div></div>
+    ${perBar('dash')}
     <div class="grid k5">
-      ${kpi('Выручка сегодня', t, 'tg', `${ck} ${plw(ck, 'чек', 'чека', 'чеков')} · средний ${tg(t / ck)}`, 'hero', badge(`${sgn(dd)} к ${WDA[dowT]}`, '', false))}
-      ${kpi('Выручка за декабрь', m, 'mln', `Прогноз ${mln(fc)} из плана ${mln(PLAN)}${pb(m / PLAN * 100)}`, '', badge(Math.round(m / PLAN * 100) + '% плана', 'info', false))}
-      ${kpi('Чистая прибыль', pl.net, 'mln', `Маржа ${Math.round(pl.net / pl.rev * 100)}% · после закупа, аренды, зарплат, рекламы и налогов`)}
-      ${kpi('Товар во всех точках', units, 'sht', `${mln(cost)} по закупу · ${mln(ret)} в рознице`)}
-      ${kpi('Окупаемость рекламы', r, 'pct', `Вложили ${mln(ad.sp)} → ${mln(ad.rv)} выручки`, '', badge('ROMI', 'good', false))}
+      ${kpi(`Выручка ${P.t}`, A.rev, mF(A.rev), `${num(A.ck)} ${plw(A.ck, 'чек', 'чека', 'чеков')} · средний ${tg(A.rev / Math.max(1, A.ck))}`, 'hero', dd === null ? '' : badge(`${sgn(dd)} ${P.cl}`, '', false))}
+      ${kpi('План декабря', m, 'mln', `Прогноз ${mln(fc)} из ${mln(PLAN)}${pb(m / PLAN * 100)}`, '', badge(Math.round(m / PLAN * 100) + '% плана', 'info', false))}
+      ${kpi(`Чистая прибыль ${P.t}`, M.net, mF(M.net), `Маржа ${Math.round(M.net / Math.max(1, A.rev) * 100)}% · после закупа, аренды, зарплат, рекламы и налогов`)}
+      ${kpi('Товар во всех точках', units, 'sht', `Сейчас · ${mln(cost)} по закупу, ${mln(ret)} в рознице`)}
+      ${kpi('Окупаемость рекламы', M.romi, 'pct', `${T1}: вложили ${money(M.ad)} → ${money(M.arv)} выручки`, '', badge('ROMI', 'good', false))}
     </div>
     <div class="grid g21">
-      <div class="card"><div class="ch"><div><h3>Выручка по дням</h3><div class="sub">Декабрь, все точки и онлайн. Пунктир — сколько ещё ждём сегодня</div></div>${chLegend()}</div>
-        <div class="cw"><svg class="chart" data-chart="days" style="height:290px" role="img" aria-label="Выручка по дням декабря"></svg></div></div>
-      <div class="card"><div class="ch"><div><h3>Точки сегодня</h3><div class="sub">Обновлено в ${HOUR}</div></div><a class="lnk" href="#v${S.v}-sales">Продажи ${ic('arrow', 14)}</a></div>
-        ${CH.map(c => { const v = DS[TODAY - 1][c.id]; return `<div class="li"><span class="cd" style="background:${c.c}"></span><div class="tx"><b>${c.n}</b><span>${c.id === 'on' ? 'Instagram, WhatsApp, сайт' : esc(LOC.find(l => l.id === c.id).a)}</span><div class="stk" style="margin-top:7px;max-width:180px"><i style="width:${v / mx * 100}%;background:${c.c}"></i></div></div><div class="am">${tg(v)}<small>${chk(c.id, v)} ${plw(chk(c.id, v), 'чек', 'чека', 'чеков')}</small></div></div>`; }).join('')}
+      <div class="card"><div class="ch"><div><h3>Выручка по дням</h3><div class="sub">${P.n === 1 ? (P.now ? rngTxt(cA, cB) : `${rngTxt(cA, cB)}, выделен ${dTxt(P.a)}`) : `${P.r}, все точки и онлайн`}${cB === t ? '. Пунктир — сколько ещё ждём сегодня' : ''}</div></div>${chLegend()}</div>
+        <div class="cw"><svg class="chart" data-chart="days" data-a="${cA}" data-b="${cB}"${P.n === 1 && !P.now ? ` data-hl="${P.a}"` : ''} style="height:290px" role="img" aria-label="Выручка по дням"></svg></div></div>
+      <div class="card"><div class="ch"><div><h3>Точки ${P.t}</h3><div class="sub">${P.n === 1 && P.now ? `Обновлено в ${HOUR}` : P.r}</div></div><a class="lnk" href="#v${S.v}-sales">Продажи ${ic('arrow', 14)}</a></div>
+        ${CH.map(c => { const v = A.by[c.id].v, k = A.by[c.id].k; return `<div class="li"><span class="cd" style="background:${c.c}"></span><div class="tx"><b>${c.n}</b><span>${c.id === 'on' ? 'Instagram, WhatsApp, сайт' : esc(LOC.find(l => l.id === c.id).a)}</span><div class="stk" style="margin-top:7px;max-width:180px"><i style="width:${v / mx * 100}%;background:${c.c}"></i></div></div><div class="am">${money(v)}<small>${num(k)} ${plw(k, 'чек', 'чека', 'чеков')}</small></div></div>`; }).join('')}
       </div>
     </div>
     <div class="grid g11">
-      <div class="card"><div class="ch"><div><h3>Сотрудники сегодня</h3><div class="sub">Продажи, заявки и приход вносят сами сотрудники</div></div><a class="lnk" href="#v${S.v}-team">Команда ${ic('arrow', 14)}</a></div>
-        ${PTS.map(x => { const v = DS[TODAY - 1][x.id], pl = dayPlan(x.id); return `<div class="li"><span class="ava sm">${av(SELLER[x.id])}</span><div class="tx"><b>${SELLER[x.id]} · продавец, ${x.n}</b><div class="stk" style="margin-top:7px;max-width:200px"><i style="width:${Math.min(100, v / pl * 100)}%;background:var(--c2)"></i></div></div><div class="am">${tg(v)}<small>${Math.round(v / pl * 100)}% плана дня</small></div></div>`; }).join('')}
+      <div class="card"><div class="ch"><div><h3>Сотрудники ${P.t}</h3><div class="sub">Продажи, заявки и приход вносят сами сотрудники</div></div><a class="lnk" href="#v${S.v}-team">Команда ${ic('arrow', 14)}</a></div>
+        ${PTS.map(x => { const v = A.by[x.id].v, pl = dayPlan(x.id) * P.n; return `<div class="li"><span class="ava sm">${av(SELLER[x.id])}</span><div class="tx"><b>${SELLER[x.id]} · продавец, ${x.n}</b><div class="stk" style="margin-top:7px;max-width:200px"><i style="width:${Math.min(100, v / pl * 100)}%;background:var(--c2)"></i></div></div><div class="am">${money(v)}<small>${Math.round(v / pl * 100)}% плана</small></div></div>`; }).join('')}
         <div class="li cl" data-act="go" data-arg="leads"><span class="ava sm">${av(MGRN)}</span><div class="tx"><b>${MGRN} · менеджер заявок</b><span>${nl} ${plw(nl, 'клиент ждёт', 'клиента ждут', 'клиентов ждут')} ответа · в работе ${LD.filter(l => l.st > 0 && l.st < 4).length}</span></div></div>
         <div class="li cl" data-act="go" data-arg="team"><span class="ava sm">${av(WHN)}</span><div class="tx"><b>${WHN} · склад</b><span>${PU.some(p => p.st === 'В пути') ? 'Ждёт партию из Стамбула: 240 вещей' : 'Все поставки приняты'}</span></div></div></div>
-      <div class="card"><div class="ch"><div><h3>Что происходит сейчас</h3><div class="sub">Журнал действий сотрудников</div></div><a class="lnk" href="#v${S.v}-team">Весь журнал ${ic('arrow', 14)}</a></div>${EV.slice(0, 6).map(evLi).join('')}</div>
-    </div>
-    <div class="ch" style="margin:22px 2px 12px"><div><h3 style="font-size:18px">Сколько товара в каждой точке</h3><div class="sub">Нажмите на точку — откроются остатки по моделям и размерам</div></div><a class="lnk" href="#v${S.v}-stock">Все остатки ${ic('arrow', 14)}</a></div>
-    <div class="grid k4">${LOC.map(l => locCard(l, false)).join('')}</div>
-    <div class="grid g3">
       <div class="card"><div class="ch"><h3>Требует внимания</h3><span class="sub">${att.length}</span></div>
         ${att.map(a => `<div class="li cl" data-act="${a.a}" data-arg="${a.g}"><span class="ico ${a.c}">${ic(a.i, 18)}</span><div class="tx"><b>${esc(a.b)}</b><span>${esc(a.s)}</span></div></div>`).join('')}</div>
-      <div class="card"><div class="ch"><div><h3>Путь клиента с рекламы</h3><div class="sub">Декабрь, все каналы</div></div><a class="lnk" href="#v${S.v}-ads">Аналитика ${ic('arrow', 14)}</a></div>
-        ${funnel([{ l: 'Переходы с рекламы', v: all.clk }, { l: 'Заявки в CRM', v: all.ld }, { l: 'Покупки', v: all.sl }])}
-        <div class="sub" style="margin-top:14px">Выручка с этих покупок — <b style="color:var(--ink)">${mln(all.rv)}</b></div></div>
-      <div class="card"><div class="ch"><div><h3>Хиты за 30 дней</h3><div class="sub">Сколько продано и на сколько дней хватит остатка</div></div><a class="lnk" href="#v${S.v}-cat">Ассортимент ${ic('arrow', 14)}</a></div>
-        ${top.map(p => `<div class="li cl" data-act="prod" data-arg="${p.i}">${sw(p)}<div class="tx"><b>${esc(p.n)}</b><span>${p.sold} шт · ${tg(p.sold * p.p)}</span></div><div class="am">${qtyAll(p)} шт<small class="${cover(p) < 14 ? 'bad-t' : ''}">на ${cover(p)} дн</small></div></div>`).join('')}</div>
+    </div>
+    <div class="ch" style="margin:22px 2px 12px"><div><h3 style="font-size:18px">Сколько товара в каждой точке</h3><div class="sub">Сейчас. Нажмите на точку — откроются остатки по моделям и размерам</div></div><a class="lnk" href="#v${S.v}-stock">Все остатки ${ic('arrow', 14)}</a></div>
+    <div class="grid k4">${LOC.map(l => locCard(l, false)).join('')}</div>
+    <div class="grid g11">
+      <div class="card"><div class="ch"><div><h3>Путь клиента с рекламы</h3><div class="sub">${T1}, все каналы</div></div><a class="lnk" href="#v${S.v}-ads">Аналитика ${ic('arrow', 14)}</a></div>
+        ${funnel([{ l: 'Переходы с рекламы', v: Math.round(all.clk * f) }, { l: 'Заявки в CRM', v: Math.round(all.ld * f) }, { l: 'Покупки', v: Math.round(all.sl * f) }])}
+        <div class="sub" style="margin-top:14px">Выручка с этих покупок — <b style="color:var(--ink)">${money(all.rv * f)}</b></div></div>
+      <div class="card"><div class="ch"><div><h3>Хиты ${P.t}</h3><div class="sub">Сколько продано и на сколько дней хватит остатка</div></div><a class="lnk" href="#v${S.v}-reorder">Дозаказ ${ic('arrow', 14)}</a></div>
+        ${top.map(({ p, u }) => `<div class="li cl" data-act="prod" data-arg="${p.i}">${sw(p)}<div class="tx"><b>${esc(p.n)}</b><span>${u} шт · ${money(u * p.p)}</span></div><div class="am">${qtyAll(p)} шт<small class="${cover(p) < 21 ? 'bad-t' : ''}">на ${cover(p)} дн</small></div></div>`).join('')}</div>
     </div>`;
   },
 
@@ -373,33 +495,37 @@ const VIEWS = {
   },
 
   sales() {
-    const m = decRev(), ck = decChk(), u = Math.round(ck * 1.55), ret = Math.round(ck * 0.018) + (DB.ret || 0);
-    const prev = 30200000 / 30 * (TODAY - 1 + PART);
-    const shares = CH.map(c => ({ ...c, v: chRev(c.id) }));
+    const P = per('sales'), A = agg(P.a, P.b), t = TI(), B = base30(), m = A.rev, ck = Math.max(1, A.ck);
+    const u = Math.round(ck * 1.55), ret = Math.round(ck * 0.018) + (P.now ? (DB.ret || 0) : 0), pv = prevRev(P);
+    const best = [...CH].sort((x, y) => A.by[y.id].v / Math.max(1, A.by[y.id].k) - A.by[x.id].v / Math.max(1, A.by[x.id].k))[0];
+    const cA = P.n === 1 ? mStart(P.a) : P.a, cB = P.n === 1 ? mEnd(P.a) : P.b;
+    const rcs = P.now ? RC.slice(0, 8) : rcDay(P.b), rcT = P.now ? 'Чеки сегодня' : `Чеки за ${dTxt(P.b)}`;
+    const top = PR.map(p => ({ p, u: pUnits(p, P.a, P.b, B) })).sort((x, y) => y.u * y.p.p - x.u * x.p.p).slice(0, 8);
     return `<div class="ph"><div><h1>Продажи</h1><p>Выручка всех трёх точек и онлайна. Каждая продажа на кассе сразу списывает вещь с остатков нужной точки.</p></div>
       <div class="pa"><span class="badge">${ic('eye', 14)}Чеки пробивают продавцы</span></div></div>
+    ${perBar('sales')}
     <div class="grid k5">
-      ${kpi(`Выручка, ${RNG} декабря`, m, 'mln', `Ноябрь за те же дни — ${mln(prev)}`, 'hero', badge(sgn((m / prev - 1) * 100), '', false))}
-      ${kpi('Чеков', ck, 'num', `В среднем ${Math.round(ck / (TODAY - 1 + PART))} в день`)}
-      ${kpi('Средний чек', m / ck, 'tg', 'Выше всего в Точке 2 и онлайне')}
+      ${kpi(`Выручка ${P.t}`, m, mF(m), pv ? `${P.cp} — ${money(pv)}` : P.r, 'hero', pv ? badge(sgn((m / pv - 1) * 100), '', false) : '')}
+      ${kpi('Чеков', A.ck, 'num', P.n > 1 ? `В среднем ${Math.round(A.ck / P.days)} в день` : P.r)}
+      ${kpi('Средний чек', m / ck, 'tg', `Выше всего — ${best.id === 'on' ? 'онлайн' : best.n}`)}
       ${kpi('Продано вещей', u, 'sht', `${(u / ck).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} вещи в чеке`)}
       ${kpi('Возвраты', ret, 'num', `${(ret / ck * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}% чеков · ${tg(ret * 17400)}`)}
     </div>
-    <div class="card" style="margin-bottom:14px"><div class="ch"><div><h3>${S.mode === 'days' ? 'Выручка по дням декабря' : 'Выручка и прибыль по месяцам, 2026'}</h3><div class="sub">${S.mode === 'days' ? 'Наведите на столбец — разбивка по точкам' : 'Декабрь — по ${TODAY} число, пунктир — прогноз на весь месяц'}</div></div>
+    <div class="card" style="margin-bottom:14px"><div class="ch"><div><h3>${S.mode === 'days' ? 'Выручка по дням' : 'Выручка и прибыль по месяцам, 2026'}</h3><div class="sub">${S.mode === 'days' ? `${P.n === 1 ? (P.now ? rngTxt(cA, cB) : `${rngTxt(cA, cB)}, выделен ${dTxt(P.a)}`) : P.r}. Наведите на столбец — разбивка по точкам` : `Декабрь — по ${TODAY} число, пунктир — прогноз на весь месяц`}</div></div>
       <div class="pa">${S.mode === 'days' ? chLegend() : monLegend()}<div class="chips">${chip(S.mode === 'days', 'mode', 'days', 'По дням')}${chip(S.mode === 'months', 'mode', 'months', 'По месяцам')}</div></div></div>
-      <div class="cw"><svg class="chart" data-chart="${S.mode}" style="height:300px" role="img" aria-label="График выручки"></svg></div></div>
+      <div class="cw"><svg class="chart" data-chart="${S.mode}" data-a="${cA}" data-b="${cB}"${P.n === 1 && !P.now ? ` data-hl="${P.a}"` : ''} style="height:300px" role="img" aria-label="График выручки"></svg></div></div>
     <div class="grid g21">
-      <div class="card"><div class="ch"><div><h3>По точкам</h3><div class="sub">Декабрь, ${RNG}</div></div></div>
-        <div class="scroll"><table class="tbl"><thead><tr><th>Где продали</th><th class="r">Выручка</th><th class="r">Чеков</th><th class="r">Средний чек</th><th class="r">Сегодня</th><th>Доля</th></tr></thead><tbody>
-        ${shares.map(c => { const k = sum(DS.map(x => chk(c.id, x[c.id]))); return `<tr><td><div class="prd"><span class="cd" style="background:${c.c}"></span><div class="nm"><b>${c.n}</b><span>${c.id === 'on' ? 'Доставка со склада' : esc(LOC.find(l => l.id === c.id).a)}</span></div></div></td><td class="r"><b>${tg(c.v)}</b></td><td class="r">${num(k)}</td><td class="r">${tg(c.v / k)}</td><td class="r">${tg(DS[TODAY - 1][c.id])}</td><td style="min-width:120px"><div class="stk"><i style="width:${c.v / m * 100}%;background:${c.c}"></i></div><span class="sub">${Math.round(c.v / m * 100)}%</span></td></tr>`; }).join('')}
-        <tr class="tot"><td>Всего</td><td class="r">${tg(m)}</td><td class="r">${num(ck)}</td><td class="r">${tg(m / ck)}</td><td class="r">${tg(dayTot(TODAY))}</td><td></td></tr>
+      <div class="card"><div class="ch"><div><h3>По точкам</h3><div class="sub">${P.r}</div></div></div>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Где продали</th><th class="r">Выручка</th><th class="r">Чеков</th><th class="r">Средний чек</th><th class="r">В день</th><th>Доля</th></tr></thead><tbody>
+        ${CH.map(c => { const v = A.by[c.id].v, k = A.by[c.id].k; return `<tr><td><div class="prd"><span class="cd" style="background:${c.c}"></span><div class="nm"><b>${c.n}</b><span>${c.id === 'on' ? 'Доставка со склада' : esc(LOC.find(l => l.id === c.id).a)}</span></div></div></td><td class="r"><b>${tg(v)}</b></td><td class="r">${num(k)}</td><td class="r">${tg(k ? v / k : 0)}</td><td class="r">${tg(v / P.days)}</td><td style="min-width:120px"><div class="stk"><i style="width:${v / Math.max(1, m) * 100}%;background:${c.c}"></i></div><span class="sub">${Math.round(v / Math.max(1, m) * 100)}%</span></td></tr>`; }).join('')}
+        <tr class="tot"><td>Всего</td><td class="r">${tg(m)}</td><td class="r">${num(A.ck)}</td><td class="r">${tg(m / ck)}</td><td class="r">${tg(m / P.days)}</td><td></td></tr>
         </tbody></table></div></div>
-      <div class="card"><div class="ch"><div><h3>Чеки сегодня</h3><div class="sub">Нажмите на чек — откроется копия</div></div></div>
-        ${RC.slice(0, 8).map(rcLi).join('')}</div>
+      <div class="card"><div class="ch"><div><h3>${rcT}</h3><div class="sub">${P.now ? 'Нажмите на чек — откроется копия' : 'Последние чеки дня · нажмите — откроется копия'}</div></div></div>
+        ${rcs.map(rcLi).join('')}</div>
     </div>
-    <div class="card"><div class="ch"><div><h3>Что продаётся</h3><div class="sub">За 30 дней. «Хватит на» — сколько дней продержится остаток при таком темпе</div></div><a class="lnk" href="#v${S.v}-cat">Весь ассортимент ${ic('arrow', 14)}</a></div>
+    <div class="card"><div class="ch"><div><h3>Что продаётся</h3><div class="sub">${P.r}. «Хватит на» — сколько дней продержится остаток при нынешнем темпе</div></div><a class="lnk" href="#v${S.v}-reorder">Дозаказ ${ic('arrow', 14)}</a></div>
       <div class="scroll"><table class="tbl"><thead><tr><th>Модель</th><th>Категория</th><th class="r">Продано</th><th class="r">Выручка</th><th class="r">Прибыль с продаж</th><th class="r">Остаток</th><th class="r">Хватит на</th></tr></thead><tbody>
-      ${[...PR].sort((a, b) => b.sold * b.p - a.sold * a.p).slice(0, 8).map(p => `<tr class="cl" data-act="prod" data-arg="${p.i}" tabindex="0"><td>${prd(p)}</td><td class="sub">${esc(p.cat)}</td><td class="r">${p.sold} шт</td><td class="r"><b>${tg(p.sold * p.p)}</b></td><td class="r">${tg(p.sold * (p.p - p.b))}</td><td class="r">${qtyAll(p)} шт</td><td class="r ${cover(p) < 14 ? 'bad-t' : ''}">${cover(p)} дн</td></tr>`).join('')}
+      ${top.map(({ p, u }) => `<tr class="cl" data-act="prod" data-arg="${p.i}" tabindex="0"><td>${prd(p)}</td><td class="sub">${esc(p.cat)}</td><td class="r">${u} шт</td><td class="r"><b>${tg(u * p.p)}</b></td><td class="r">${tg(u * (p.p - p.b))}</td><td class="r">${qtyAll(p)} шт</td><td class="r ${cover(p) < 21 ? 'bad-t' : ''}">${cover(p)} дн</td></tr>`).join('')}
       </tbody></table></div></div>`;
   },
 
@@ -581,25 +707,26 @@ function grid(s, W, P, y, max, k = 4) {
 function drawDays(svg) {
   const W = svg.clientWidth, H = svg.clientHeight;
   if (!W || !H) return;
-  const P = { l: 56, r: 8, t: 18, b: 34 }, n = TODAY, cw = (W - P.l - P.r) / n;
-  const tot = DS.map((x, k) => dayTot(k + 1)), fc = tot[n - 1] / PART, dp = PLAN / DAYS;
+  const t = TI(), a = svg.dataset.a ? +svg.dataset.a : H0, b = svg.dataset.b ? +svg.dataset.b : t, hl = svg.dataset.hl ? +svg.dataset.hl : -1, n = b - a + 1;
+  const P = { l: 56, r: 8, t: 18, b: 34 }, cw = (W - P.l - P.r) / n;
+  const ids = Array.from({ length: n }, (_, k) => a + k), tot = ids.map(hTot), fc = b === t ? tot[n - 1] / PART : 0, dp = PLAN / DAYS;
   const max = Math.ceil(Math.max(...tot, fc, dp) / 5e5) * 5e5;
-  const y = v => P.t + (H - P.t - P.b) * (1 - v / max), y0 = y(0), s = [];
+  const y = v => P.t + (H - P.t - P.b) * (1 - v / max), s = [];
   grid(s, W, P, y, max);
   const yp = y(dp);
   s.push(`<line class="plan" x1="${P.l}" x2="${W - P.r}" y1="${yp}" y2="${yp}"/><text class="pl" x="${P.l + 6}" y="${yp - 6}">План дня ${yl(dp)}</text>`);
-  const bw = Math.max(6, Math.min(cw * 0.62, 30)), step = cw < 30 ? 2 : 1;
-  DS.forEach((x, k) => {
-    const cx = P.l + cw * k + cw / 2, bx = cx - bw / 2; let acc = 0, g = '';
-    if (k === n - 1) g += `<rect class="ghost" x="${bx}" y="${y(fc)}" width="${bw}" height="${y(tot[k]) - y(fc)}" rx="6"/>`;
+  const bw = Math.max(Math.min(6, cw - 1.5), Math.min(cw * 0.62, 30)), step = Math.max(1, Math.ceil(26 / cw));
+  ids.forEach((i, k) => {
+    const x = hd(i), dt = hDate(i), cx = P.l + cw * k + cw / 2, bx = cx - bw / 2, mark = i === hl || (hl < 0 && i === t); let acc = 0, g = '';
+    if (i === t && b === t) g += `<rect class="ghost" x="${bx}" y="${y(fc)}" width="${bw}" height="${y(tot[k]) - y(fc)}" rx="${Math.min(6, bw / 3)}"/>`;
     CH.forEach((c, j) => {
       const v = x[c.id], top = y(acc + v), h = y(acc) - top;
-      g += `<rect class="bar" style="--i:${k};fill:${c.c}" x="${bx}" y="${top + (j ? 1 : 0)}" width="${bw}" height="${Math.max(0, h - (j ? 1 : 0))}" rx="${j === CH.length - 1 ? Math.min(6, bw / 3) : 1.5}"/>`;
+      g += `<rect class="bar" style="--i:${Math.min(k, 40)};fill:${c.c}" x="${bx}" y="${top + (j ? 1 : 0)}" width="${bw}" height="${Math.max(0, h - (j ? 1 : 0))}" rx="${j === CH.length - 1 ? Math.min(6, bw / 3) : 1.5}"/>`;
       acc += v;
     });
-    if (k % step === 0 || k === n - 1) g += `<text class="ax" x="${cx}" y="${H - 18}" text-anchor="middle"${k === n - 1 ? ' style="fill:var(--ink);font-weight:600"' : ''}>${x.d}</text><text class="ax" x="${cx}" y="${H - 4}" text-anchor="middle">${wd(x.d)}</text>`;
-    g += `<rect class="hit" data-i="${k}" x="${P.l + cw * k}" y="${P.t}" width="${cw}" height="${H - P.t - P.b}"/>`;
-    s.push(`<g class="col" data-i="${k}">${g}</g>`);
+    if ((n - 1 - k) % step === 0 || mark) g += `<text class="ax" x="${cx}" y="${H - 18}" text-anchor="middle"${mark ? ' style="fill:var(--ink);font-weight:600"' : ''}>${dt.getDate()}</text><text class="ax" x="${cx}" y="${H - 4}" text-anchor="middle">${dt.getDate() === 1 || k === 0 ? MNS[dt.getMonth()] : hWd(i)}</text>`;
+    g += `<rect class="hit" data-i="${i}" x="${P.l + cw * k}" y="${P.t}" width="${cw}" height="${H - P.t - P.b}"/>`;
+    s.push(`<g class="col${hl >= 0 && i !== hl ? ' dim' : ''}" data-i="${i}">${g}</g>`);
   });
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = s.join('');
@@ -633,7 +760,7 @@ function drawMonths(svg) {
   svg.innerHTML = s.join('');
 }
 const TIPS = {
-  days: i => { const x = DS[i]; return `<b>${x.d} декабря, ${wd(x.d)}${x.d === TODAY ? ', до ' + HOUR : ''}</b>${CH.map(c => `<div><span><i class="cd" style="background:${c.c}"></i>${c.n}</span><span>${tg(x[c.id])}</span></div>`).join('')}<div><span>Итого</span><b style="margin:0">${tg(dayTot(x.d))}</b></div><div><span>Чеков</span><span>${dayChk(x.d)}</span></div>${x.d === TODAY ? `<div><span>Прогноз дня</span><span>${tg(dayTot(x.d) / PART)}</span></div>` : ''}`; },
+  days: i => { const x = hd(i), t = TI(); return `<b>${dTxt(i)}, ${hWd(i).toLowerCase()}${i === t ? ', до ' + HOUR : ''}</b>${CH.map(c => `<div><span><i class="cd" style="background:${c.c}"></i>${c.n}</span><span>${tg(x[c.id])}</span></div>`).join('')}<div><span>Итого</span><b style="margin:0">${tg(hTot(i))}</b></div><div><span>Чеков</span><span>${hChk(i)}</span></div>${i === t ? `<div><span>Прогноз дня</span><span>${tg(hTot(i) / PART)}</span></div>` : ''}`; },
   months: i => { const m = months()[i], cur = i === 11; return `<b>${m.m} 2026${cur ? ', ' + RNG : ''}</b><div><span>Выручка</span><span>${tg(m.rev)}</span></div><div><span>Закуп проданного</span><span>${tg(m.rev * (1 - GM))}</span></div><div><span>Реклама</span><span>${tg(m.ad)}</span></div><div><span>Аренда, зарплаты, прочее</span><span>${tg(m.ox + m.rev * (TAX + COM))}</span></div><div><span>Чистая прибыль</span><b style="margin:0">${tg(monProfit(m))}</b></div>${cur ? `<div><span>Прогноз месяца</span><span>${tg(fcRev())}</span></div>` : ''}`; }
 };
 const DRAW = { days: drawDays, months: drawMonths };
@@ -951,10 +1078,10 @@ function checkout() {
   render(); rcModal(r.no, true);
 }
 function rcModal(no, fresh) {
-  const r = RC.find(x => x.no === no); if (!r) return;
+  const r = findRc(no); if (!r) return;
   const L = r.c === 'on' ? 'wh' : r.c, loc = LOC.find(l => l.id === r.c), sub = sum(r.items.map(x => x.q * x.pr));
   const paper = `<div class="rcp${r.ret ? ' ret' : ''}"><div class="rh"><b>ГАРДЕРОБ</b><span>мужская одежда</span><span>${loc ? esc(loc.a) : 'Интернет-магазин, доставка по городу'}</span></div>
-    <div class="rm"><span>Чек №${r.no}</span><span>${TODAY}.12.2026 ${r.t}</span></div><div class="rm"><span>Продавец</span><span>${esc(r.sel)}</span></div><hr>
+    <div class="rm"><span>Чек №${r.no}</span><span>${r.dt || TODAY + '.12.2026'} ${r.t}</span></div><div class="rm"><span>Продавец</span><span>${esc(r.sel)}</span></div><hr>
     ${r.items.map(x => { const p = PR[x.i]; return `<div class="rl"><span>${esc(p.n)}, ${esc(p.col.toLowerCase())}<small>${p.art} · размер ${x.sz}${x.q > 1 ? ` · ${x.q} × ${tg(x.pr)}` : ''}</small></span><b>${tg(x.q * x.pr)}</b></div>`; }).join('')}<hr>
     ${r.disc ? `<div class="rm"><span>Сумма</span><span>${tg(sub)}</span></div><div class="rm"><span>Скидка ${r.dp || ''}%</span><span>−${tg(r.disc)}</span></div>` : ''}
     <div class="rt"><span>ИТОГО</span><span>${tg(r.s)}</span></div><div class="rm"><span>${esc(r.pay)}</span><span>${tg(r.cash || r.s)}</span></div>
@@ -983,9 +1110,9 @@ function refund(no) {
 }
 
 /* ===== Сохранение демо ===== */
-const KEY = 'garderob-demo-men-v2';
+const KEY = 'garderob-demo-men-v3';
 function snap() {
-  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV };
+  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV, ord: ORD };
 }
 function save() { if (S.wiped) return; try { localStorage.setItem(KEY, JSON.stringify(snap())); } catch (e) { /* в песочнице хранилище может быть закрыто */ } }
 function wipe() { S.wiped = 1; try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { /* нет доступа к хранилищу */ } }
@@ -997,6 +1124,7 @@ function load() {
   LD.splice(0, LD.length, ...d.ld); CR.forEach((c, k) => { [c.sl, c.rv, c.ld, c.on] = d.cr[k]; });
   EXP.forEach((e, k) => { e.v = d.ex[k]; }); MV.splice(0, MV.length, ...d.mv); PU.splice(0, PU.length, ...d.pu);
   if (d.ev) EV.splice(0, EV.length, ...d.ev);
+  if (d.ord) ORD.splice(0, ORD.length, ...d.ord);
   LD.forEach(l => { l.typing = 0; });
 }
 
@@ -1017,7 +1145,7 @@ const ROLES = {
     nav: [
       { id: 'dash', t: 'Обзор', i: 'grid', g: 'Бизнес' }, { id: 'sales', t: 'Продажи', i: 'bag', g: 'Бизнес' },
       { id: 'leads', t: 'Заявки', i: 'inbox', g: 'Бизнес', b: () => LD.filter(l => l.st === 0).length }, { id: 'team', t: 'Команда', i: 'users', g: 'Бизнес' },
-      { id: 'stock', t: 'Остатки', i: 'box', g: 'Товар', b: () => lowList().length }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Товар' },
+      { id: 'stock', t: 'Остатки', i: 'box', g: 'Товар', b: () => lowList().length }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Товар' }, { id: 'reorder', t: 'Дозаказ', i: 'truck', g: 'Товар', b: () => reoAll().filter(r => r.urg === 2).length },
       { id: 'ads', t: 'Реклама', i: 'target', g: 'Деньги' }, { id: 'money', t: 'Финансы', i: 'wallet', g: 'Деньги' }]
   },
   sel: {
@@ -1036,9 +1164,9 @@ const ROLES = {
   wh: {
     t: 'Склад', who: () => WHN, ic: 'box', home: 'recv',
     d: 'Принимает товар от поставщиков по накладной или фото, перемещает вещи между складом и точками.',
-    can: ['Приёмка по электронной накладной', 'Распознавание фото накладной', 'Перемещения между точками'],
+    can: ['Приёмка по электронной накладной', 'Распознавание фото накладной', 'Заявка поставщику в PDF по продажам'],
     btn: () => `<button class="btn new" data-act="go" data-arg="recv">${ic('plus', 16)}Новая приёмка</button>`,
-    nav: [{ id: 'recv', t: 'Приёмка', i: 'truck', g: 'Склад', b: () => PU.filter(p => p.st === 'В пути').length }, { id: 'stock', t: 'Остатки', i: 'box', g: 'Склад' }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Склад' }]
+    nav: [{ id: 'recv', t: 'Приёмка', i: 'truck', g: 'Склад', b: () => PU.filter(p => p.st === 'В пути').length }, { id: 'stock', t: 'Остатки', i: 'box', g: 'Склад' }, { id: 'reorder', t: 'Дозаказ', i: 'doc', g: 'Склад', b: () => reoAll().filter(r => r.urg === 2).length }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Склад' }]
   }
 };
 const role = () => ROLES[S.role] || ROLES.own;
@@ -1357,8 +1485,7 @@ Object.assign(VIEWS, {
       <div class="card"><div class="ch"><div><h3>Склад</h3><div class="sub">${WHN}, кладовщик · приёмка и перемещения</div></div></div>
         ${PU.slice(0, 3).map(p => `<div class="li"><span class="ico ${p.st === 'В пути' ? 'info' : 'good'}">${ic(p.st === 'В пути' ? 'truck' : 'box', 18)}</span><div class="tx"><b>${esc(p.n)}</b><span>${p.d} · ${esc(p.s)} · ${p.q} вещей</span></div>${badge(p.st, p.st === 'В пути' ? 'info' : p.pd < p.sm ? 'warn' : 'good')}</div>`).join('')}
         ${MV.slice(0, 2).map(m => `<div class="li">${sw(PR[m.it])}<div class="tx"><b>${esc(PR[m.it].n)} · ${m.sz} × ${m.q}</b><span>${m.d} · ${locN(m.fr)} → ${locN(m.to)}</span></div></div>`).join('')}</div>
-    </div>
-    <div class="card"><div class="ch"><div><h3>Журнал действий</h3><div class="sub">Каждое действие сотрудников: кто, что и когда</div></div></div>${EV.slice(0, 16).map(evLi).join('')}</div>`;
+    </div>`;
   }
 });
 
@@ -1389,10 +1516,184 @@ function tblCards(root) {
 let tblQ = 0;
 new MutationObserver(() => { if (tblQ) return; tblQ = requestAnimationFrame(() => { tblQ = 0; tblCards(document); }); }).observe(document.body, { childList: true, subtree: true });
 
+
+/* ===== Дозаказ: что и сколько заказать у поставщика ===== */
+const SUP = {
+  gz: { n: 'Фабрика, Гуанчжоу', lt: 21, w: 'Карго до Алматы' },
+  ist: { n: 'Поставщик, Стамбул', lt: 10, w: 'Авиа-карго' },
+  bsk: { n: 'Цех, Бишкек', lt: 7, w: 'Автодоставка' },
+  loc: { n: 'Местный цех', lt: 3, w: 'Привозят сами' }
+};
+const SUPC = { 'Верхняя одежда': 'gz', 'Костюмы и пиджаки': 'ist', 'Рубашки': 'ist', 'Трикотаж': 'ist', 'Обувь': 'ist', 'Брюки и джинсы': 'bsk', 'Футболки и поло': 'bsk', 'Аксессуары': 'loc' };
+const ORD = [];       // отправленные заявки поставщикам
+const WHA = 'ул. Складская, 8 · приём 9:00–18:00';
+const RCV = [21, 30, 45, 60];
+// что уже едет: партия «в пути» и отправленные заявки
+function incoming(p) {
+  const a = p.sizes.map(() => 0);
+  PU.forEach(u => { if (u.st === 'В пути' && u.s.includes('Стамбул')) { const ln = rvLines(RVS, 7).find(x => x.i === p.i); if (ln) ln.q.forEach((q, k) => { a[k] += q; }); } });
+  ORD.forEach(o => o.ln.forEach(ln => { if (ln.i === p.i) ln.q.forEach((q, k) => { a[k] += q; }); }));
+  return a;
+}
+function reo(p) {
+  const sk = SUPC[p.cat], sp = SUP[sk], n = p.sizes.length;
+  const w = p.sizes.map((_, k) => n === 1 ? 1 : 0.55 + 0.9 * Math.sin(Math.PI * (k + 0.5) / n)), ws = sum(w);
+  const pace = p.sold / 30, have = allSz(p), inc = incoming(p), tot = sum(have), days = pace ? Math.round(tot / pace) : 999;
+  const hz = sp.lt + S.rcv;                                     // ждём поставку + держим запас
+  const need = p.sizes.map((_, k) => { const pk = pace * w[k] / ws, want = Math.ceil(pk * hz + (pk > 0.04 ? 1 : 0)); return Math.max(0, want - have[k] - inc[k]); });
+  const q = sum(need), empty = p.sizes.filter((_, k) => have[k] + inc[k] === 0 && pace * w[k] / ws > 0.04).length;
+  const urg = !q ? -1 : days < sp.lt ? 2 : days < hz ? 1 : 0;
+  return { p, sk, sp, pace, have, inc, tot, days, need, q, sum: q * p.b, urg, empty };
+}
+const reoAll = () => PR.map(reo).filter(r => r.q > 0).sort((a, b) => b.urg - a.urg || a.days - b.days);
+const URG = [['Не хватает размеров', 'info'], ['Пора заказать', 'warn'], ['Срочно', 'bad']];
+const ordNo = () => `З-${pad(TODAY)}12-${pad(ORD.length + 1)}`;
+const dPlus = n => { const d = new Date(2026, 11, TODAY + n); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+function reoRow(r) {
+  const p = r.p, [ut, uc] = URG[r.urg];
+  return `<tr class="cl" data-act="prod" data-arg="${p.i}" tabindex="0"><td>${prd(p)}</td><td class="r">${p.sold} шт<small class="sub" style="display:block">${r.pace.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} в день</small></td><td class="r">${r.tot} шт${sum(r.inc) ? `<small class="sub" style="display:block">+${sum(r.inc)} едет</small>` : ''}</td><td>${badge(ut, uc)}<small class="sub" style="display:block;margin-top:4px">хватит на ${r.days} дн</small></td>
+    <td><div class="szs">${p.sizes.map((s, k) => r.need[k] ? `<span class="sz">${s} <b>${r.need[k]}</b></span>` : '').join('')}</div></td><td class="r"><b>${r.q} шт</b></td><td class="r">${tg(r.sum)}</td></tr>`;
+}
+function reoGroups() {
+  const all = reoAll(), g = {};
+  all.forEach(r => { (g[r.sk] = g[r.sk] || []).push(r); });
+  return { all, g };
+}
+VIEWS.reorder = function () {
+  const { all, g } = reoGroups(), q = sum(all.map(r => r.q)), s = sum(all.map(r => r.sum)), u = all.filter(r => r.urg === 2).length;
+  return `<div class="ph"><div><h1>Дозаказ</h1><p>Система сама смотрит продажи за 30 дней и считает, какие модели и размеры закончатся раньше, чем придёт новая партия. Заявка поставщику собирается в PDF одной кнопкой.</p></div>
+      <div class="pa"><span class="sub">Запас после прихода</span><div class="chips">${RCV.map(d => chip(S.rcv === d, 'rcv', d, `${d} ${plw(d, 'день', 'дня', 'дней')}`)).join('')}</div></div></div>
+    <div class="grid k4">
+      ${kpi('Моделей к дозаказу', all.length, 'num', `${u ? `${u} — срочно, закончатся до поставки` : 'Срочных нет'}`, 'hero')}
+      ${kpi('Вещей заказать', q, 'sht', `По ${Object.keys(g).length} ${plw(Object.keys(g).length, 'поставщику', 'поставщикам', 'поставщикам')}`)}
+      ${kpi('Сумма по закупу', s, mF(s), `В рознице это ${money(sum(all.map(r => r.q * r.p.p)))}`)}
+      ${kpi('Уже заказано', sum(ORD.map(o => o.q)), 'sht', ORD.length ? `${ORD.length} ${plw(ORD.length, 'заявка отправлена', 'заявки отправлены', 'заявок отправлено')}` : 'Заявок ещё не отправляли')}
+    </div>
+    <div class="card how"><span class="ico info">${ic('doc', 18)}</span><div class="tx"><b>Как считаем</b><span>Темп продаж за 30 дней × (срок поставки + ${S.rcv} дней запаса) − остаток во всех точках и на складе − то, что уже едет. Размеры раскладываются по тому, какие из них берут чаще.</span></div></div>
+    ${Object.keys(SUP).filter(k => g[k]).map(k => { const sp = SUP[k], rs = g[k], sq = sum(rs.map(r => r.q)), ss = sum(rs.map(r => r.sum)); return `<div class="card" style="margin-bottom:14px"><div class="ch"><div><h3>${esc(sp.n)}</h3><div class="sub">Поставка ~${sp.lt} ${plw(sp.lt, 'день', 'дня', 'дней')} · ${sp.w} · ${rs.length} ${plw(rs.length, 'модель', 'модели', 'моделей')} · ${num(sq)} шт · ${tg(ss)} по закупу</div></div>
+      <div class="pa"><button class="btn" data-act="ordv" data-arg="${k}">${ic('doc', 16)}Заявка в PDF</button></div></div>
+      <div class="scroll"><table class="tbl"><thead><tr><th>Модель</th><th class="r">Продано за 30 дн</th><th class="r">Остаток</th><th>Статус</th><th>Заказать по размерам</th><th class="r">Всего</th><th class="r">Сумма</th></tr></thead><tbody>${rs.map(reoRow).join('')}</tbody></table></div></div>`; }).join('') || `<div class="card"><p class="sub" style="padding:20px;text-align:center">Всего хватает: ничего не закончится раньше, чем придёт новая партия.</p></div>`}
+    ${ORD.length ? `<div class="card"><div class="ch"><div><h3>Отправленные заявки</h3><div class="sub">Пока товар едет, система не заказывает его повторно</div></div></div>${ORD.map(o => `<div class="li cl" data-act="ordo" data-arg="${o.no}"><span class="ico good">${ic('send', 17)}</span><div class="tx"><b>№${o.no} · ${esc(SUP[o.sk].n)}</b><span>${o.d} · ${o.q} вещей · ${tg(o.sm)} · ждём к ${o.due}</span></div>${badge('Отправлена', 'good')}</div>`).join('')}</div>` : ''}`;
+};
+// документ заявки: данные для HTML и для PDF
+function ordDoc(k, fixed) {
+  const sp = SUP[k];
+  if (fixed) return fixed;
+  const rs = reoGroups().g[k] || [];
+  const ln = rs.map(r => ({ i: r.p.i, q: [...r.need] }));
+  return { no: ordNo(), sk: k, d: DSH, date: dPlus(0), due: dPlus(sp.lt), ln, q: sum(rs.map(r => r.q)), sm: sum(rs.map(r => r.sum)), rcv: S.rcv };
+}
+const szTxt = (p, q) => p.sizes.map((s, k) => q[k] ? `${s} — ${q[k]}` : '').filter(Boolean).join(' · ');
+function ordSheet(k, o) {
+  const doc = ordDoc(k, o), sp = SUP[doc.sk], wh = LOC.find(l => l.id === 'wh');
+  const paper = `<div class="ordp"><div class="oh"><div><b>ГАРДЕРОБ</b><span>мужская одежда · 3 магазина и склад</span></div><div class="r"><b>ЗАЯВКА НА ПОСТАВКУ</b><span>№ ${doc.no} от ${doc.date}</span></div></div>
+    <div class="og"><div><small>Поставщик</small><b>${esc(sp.n)}</b><span>${sp.w}</span></div><div><small>Куда везти</small><b>Склад «Гардероб»</b><span>${WHA}</span></div><div><small>Нужно к</small><b>${doc.due}</b><span>через ${sp.lt} ${plw(sp.lt, 'день', 'дня', 'дней')}</span></div></div>
+    <div class="ol">${doc.ln.map((l, j) => { const p = PR[l.i], q = sum(l.q); return `<div class="or"><span class="on">${j + 1}</span><div class="ot"><b>${esc(p.n)}, ${esc(p.col.toLowerCase())}</b><span>${p.art} · ${p.sizes.map((s, k) => l.q[k] ? `<i class="nw">${s} — ${l.q[k]}</i>` : '').filter(Boolean).join(' · ')}</span></div><div class="oa"><b>${q} шт</b><span>${tg(q * p.b)}</span></div></div>`; }).join('')}</div>
+    <div class="ot2"><span>Итого: ${doc.ln.length} ${plw(doc.ln.length, 'позиция', 'позиции', 'позиций')}, ${doc.q} шт</span><b>${tg(doc.sm)}</b></div>
+    <p class="of">Рассчитано автоматически по продажам за 30 дней, с запасом на ${doc.rcv} дней после прихода. Цены — закупочные по последнему прайсу.</p></div>`;
+  const sent = ORD.some(x => x.no === doc.no);
+  sheet(`Заявка № ${doc.no}`, `${esc(sp.n)} · ${doc.q} вещей · ${tg(doc.sm)}`, `${paper}
+    <div class="fa"><button class="btn ghost" data-act="close">Закрыть</button>${S.role === 'wh' && !sent ? `<button class="btn ghost" data-act="ordsend" data-arg="${k}">${ic('send', 16)}Отправить поставщику</button>` : ''}<button class="btn" data-act="ordpdf" data-arg="${sent ? doc.no : k}">${ic('down', 16)}Скачать PDF</button></div>`);
+}
+function ordSend(k) {
+  const doc = ordDoc(k); if (!doc.q) return;
+  ORD.unshift(doc);
+  ev('wh', WHN, `отправил заявку №${doc.no} поставщику «${SUP[k].n}»: ${doc.q} вещей на ${tg(doc.sm)}`);
+  closeM(); render();
+  toast(`${ic('send', 16)}Заявка №${doc.no} отправлена: «${esc(SUP[k].n)}» (в демо — без отправки)`);
+}
+/* PDF без сторонних библиотек: рисуем лист А4 на canvas и собираем файл */
+const PT = 595.28, PH = 841.89, PX = 2.4;
+function pdfBlob(pages) {
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, f) => { offs[n] = len; put(`${n} 0 obj\n`); f(); put('\nendobj\n'); };
+  put('%PDF-1.4\n');
+  obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => put(`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, k) => `${3 + k * 3} 0 R`).join(' ')}] >>`));
+  pages.forEach((pg, k) => {
+    const o = 3 + k * 3, cs = `q ${PT} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+    obj(o, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PT} ${PH}] /Resources << /XObject << /Im0 ${o + 2} 0 R >> >> /Contents ${o + 1} 0 R >>`));
+    obj(o + 1, () => put(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(o + 2, () => { put(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpg.length} >>\nstream\n`); put(pg.jpg); put('\nendstream'); });
+  });
+  const n = 3 + pages.length * 3, x = len;
+  put(`xref\n0 ${n}\n0000000000 65535 f \n${offs.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+const jpgOf = c => { const s = atob(c.toDataURL('image/jpeg', 0.92).split(',')[1]), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return { w: c.width, h: c.height, jpg: a }; };
+async function ordPdf(arg) {
+  const fixed = ORD.find(o => o.no === arg), doc = fixed || ordDoc(arg), sp = SUP[doc.sk], wh = LOC.find(l => l.id === 'wh');
+  try { await Promise.all(['400', '600', '700'].map(w => document.fonts.load(`${w} 12px Manrope`))); } catch (e) { /* шрифт не загрузился — возьмём системный */ }
+  const F = (w, s) => `${w} ${s}px Manrope, "Helvetica Neue", Arial, sans-serif`, INK = '#1d2230', MUTE = '#6b7183', EDGE = '#dfe2ea', M = 40;
+  const pages = []; let c, x, y;
+  const page = () => {
+    c = document.createElement('canvas'); c.width = Math.round(PT * PX); c.height = Math.round(PH * PX);
+    x = c.getContext('2d'); x.scale(PX, PX); x.fillStyle = '#fff'; x.fillRect(0, 0, PT, PH); x.textBaseline = 'alphabetic';
+    pages.push(c); y = M;
+  };
+  const txt = (s, X, Y, f, col = INK, al = 'left') => { x.font = f; x.fillStyle = col; x.textAlign = al; x.fillText(s, X, Y); };
+  const wrap = (s, w, f) => { x.font = f; const out = []; let cur = ''; String(s).split(' ').forEach(wd => { const t = cur ? cur + ' ' + wd : wd; if (x.measureText(t).width > w && cur) { out.push(cur); cur = wd; } else cur = t; }); if (cur) out.push(cur); return out; };
+  const wrapI = (it, w, f) => { x.font = f; const out = []; let cur = ''; it.forEach(t => { const n = cur ? cur + ' · ' + t : t; if (x.measureText(n).width > w && cur) { out.push(cur + ' ·'); cur = t; } else cur = n; }); if (cur) out.push(cur); return out; };
+  const line = (Y, col = EDGE, w = 0.8) => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(M, Y); x.lineTo(PT - M, Y); x.stroke(); };
+  const COLS = [['№', 20, 'l'], ['Артикул', 52, 'l'], ['Наименование, цвет', 150, 'l'], ['Размеры и количество', 128, 'l'], ['Кол-во', 42, 'r'], ['Цена', 56, 'r'], ['Сумма', 67.28, 'r']];
+  const head = () => {
+    x.fillStyle = '#f1f3f8'; x.fillRect(M, y, PT - 2 * M, 20);
+    let cx = M; COLS.forEach(([t, w, al]) => { txt(t, al === 'r' ? cx + w - 6 : cx + 6, y + 13.5, F(600, 7.8), MUTE, al === 'r' ? 'right' : 'left'); cx += w; });
+    y += 20;
+  };
+  const foot = (k, n) => { line(PH - 34); txt(`Сформировано автоматически системой учёта «Гардероб» · ${doc.date}`, M, PH - 20, F(400, 7.5), MUTE); txt(`Стр. ${k} из ${n}`, PT - M, PH - 20, F(400, 7.5), MUTE, 'right'); };
+  page();
+  // шапка
+  x.fillStyle = INK; x.beginPath(); x.roundRect ? x.roundRect(M, y, 26, 26, 6) : x.rect(M, y, 26, 26); x.fill();
+  txt('Г', M + 13, y + 18, F(700, 14), '#fff', 'center');
+  txt('ГАРДЕРОБ', M + 34, y + 12, F(700, 13)); txt('мужская одежда · 3 магазина и склад', M + 34, y + 24, F(400, 8), MUTE);
+  txt('ЗАЯВКА НА ПОСТАВКУ', PT - M, y + 12, F(700, 14), INK, 'right'); txt(`№ ${doc.no} от ${doc.date}`, PT - M, y + 25, F(400, 9), MUTE, 'right');
+  y += 44; line(y, INK, 1.2); y += 22;
+  const blocks = [['Поставщик', sp.n, sp.w], ['Заказчик и адрес доставки', 'Склад «Гардероб»', WHA], ['Нужно к', doc.due, `срок поставки ~${sp.lt} ${plw(sp.lt, 'день', 'дня', 'дней')}`]], bw = (PT - 2 * M) / 3;
+  blocks.forEach(([a, b, d], k) => { const X = M + k * bw; txt(a.toUpperCase(), X, y, F(600, 7), MUTE); txt(b, X, y + 15, F(700, 10.5)); wrap(d, bw - 12, F(400, 8.5)).slice(0, 2).forEach((s, j) => txt(s, X, y + 28 + j * 11, F(400, 8.5), MUTE)); });
+  y += 56;
+  wrap(`Просим поставить товар ниже. Количество рассчитано системой по продажам трёх магазинов и онлайна за последние 30 дней, с учётом остатков на складе и в точках и запаса на ${doc.rcv} дней после прихода.`, PT - 2 * M, F(400, 9)).forEach(s => { txt(s, M, y, F(400, 9), INK); y += 13; });
+  y += 10; head();
+  doc.ln.forEach((l, j) => {
+    const p = PR[l.i], q = sum(l.q), nm = wrap(`${p.n}, ${p.col.toLowerCase()}`, 150 - 12, F(600, 8.8)), sz = wrapI(p.sizes.map((s, k) => l.q[k] ? `${s} — ${l.q[k]}` : '').filter(Boolean), 128 - 12, F(400, 8.5)), rh = Math.max(nm.length, sz.length) * 11.5 + 12;
+    if (y + rh > PH - 150) { page(); head(); }
+    let cx = M; const by = y + 15.5;
+    txt(String(j + 1), cx + 6, by, F(400, 8.5), MUTE); cx += 20;
+    txt(p.art, cx + 6, by, F(400, 8.5)); cx += 52;
+    nm.forEach((s, k) => txt(s, cx + 6, by + k * 11.5, F(600, 8.8))); cx += 150;
+    sz.forEach((s, k) => txt(s, cx + 6, by + k * 11.5, F(400, 8.5))); cx += 128;
+    txt(`${q} шт`, cx + 42 - 6, by, F(600, 8.8), INK, 'right'); cx += 42;
+    txt(tg(p.b), cx + 56 - 6, by, F(400, 8.5), INK, 'right'); cx += 56;
+    txt(tg(q * p.b), cx + 67.28 - 6, by, F(600, 8.8), INK, 'right');
+    y += rh; line(y);
+  });
+  if (y > PH - 150) page();
+  y += 18;
+  txt(`Итого: ${doc.ln.length} ${plw(doc.ln.length, 'позиция', 'позиции', 'позиций')}, ${doc.q} шт`, M, y, F(600, 10));
+  txt(`Сумма по закупочным ценам: ${tg(doc.sm)}`, PT - M, y, F(700, 11), INK, 'right');
+  y += 30;
+  ['Просим подтвердить наличие, цены и дату отгрузки ответным письмом или в WhatsApp.', 'Если цена или размерная сетка изменились — сообщите до отгрузки.'].forEach(s => { txt(s, M, y, F(400, 8.5), MUTE); y += 12; });
+  y += 34;
+  [['Заказчик', `${WHN}, склад`], ['Поставщик', '']].forEach(([a, b], k) => { const X = M + k * (PT - 2 * M) / 2; txt(a, X, y, F(600, 8.5)); x.strokeStyle = INK; x.lineWidth = 0.6; x.beginPath(); x.moveTo(X + 62, y + 2); x.lineTo(X + 200, y + 2); x.stroke(); if (b) txt(b, X + 62, y + 14, F(400, 7.5), MUTE); });
+  pages.forEach((pc, k) => { x = pc.getContext('2d'); foot(k + 1, pages.length); });
+  const blob = pdfBlob(pages.map(jpgOf)), url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `Заявка ${doc.no} — ${sp.n}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast(`${ic('down', 16)}PDF готов: заявка №${doc.no}, ${pages.length} ${plw(pages.length, 'страница', 'страницы', 'страниц')}`);
+}
+
 /* ===== Действия ===== */
 let toastT;
 function toast(h) { const t = $('#toast'); t.innerHTML = h; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3400); }
 const ACT = {
+  per: a => { const [sc, k] = a.split(':'); S.pr[sc] = { k }; render(); },
+  perc: sc => perForm(sc),
+  rcv: d => { S.rcv = +d; render(); },
+  ordv: k => ordSheet(k),
+  ordo: no => { const o = ORD.find(x => x.no === no); if (o) ordSheet(o.sk, o); },
+  ordsend: k => ordSend(k),
+  ordpdf: a => { ordPdf(a); },
   who: () => whoShow(),
   whox: () => { const w = $('#who'); if (w) w.hidden = true; document.documentElement.classList.remove('locked'); },
   role: r => setRole(r, S.wpt),
