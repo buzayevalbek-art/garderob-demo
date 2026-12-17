@@ -70,6 +70,8 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/>',
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
+  full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   down: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
@@ -390,6 +392,19 @@ function pnl(rev, ad, ex) {
 }
 const plDec = () => pnl(decRev(), adTot(CR).sp, EXP.map(e => e.v));
 const plNov = () => pnl(NOV.rev, NOV.ad, NOV.ex);
+/* База клиентов: скидка по уровню и бонусы с покупок */
+const LVL = [{ n: 'Новый', d: 0, from: 0 }, { n: 'Серебро', d: 5, from: 150000 }, { n: 'Золото', d: 10, from: 400000 }];
+const BON = 0.03, BMAX = 0.3; // 3% бонусами с покупки, списать можно до 30% чека
+const dg = v => { const d = String(v || '').replace(/\D/g, ''); return d.length === 11 && d[0] === '8' ? '7' + d.slice(1) : d.length === 10 ? '7' + d : d; };
+const fmtPh = d => `+7 ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9, 11)}`;
+const lvlOf = c => [...LVL].reverse().find(l => c.sp >= l.from);
+const CL = [
+  ['Айдар Нурланов', '+7 701 220 45 18', 684000, 14, '14 дек', 'c1'], ['Тимур Ахметов', '+7 700 145 72 90', 412500, 9, '16 дек', 'c3'], ['Руслан Беков', '+7 701 902 37 18', 356800, 8, '10 дек', 'c1'],
+  ['Бауыржан Оспанов', '+7 776 508 90 03', 298400, 7, '15 дек', 'c6'], ['Ерлан Мусин', '+7 705 913 08 44', 241900, 6, '2 дек', 'c2'], ['Аскар Алиев', '+7 778 249 17 81', 187300, 5, '16 дек', 'c1'],
+  ['Дамир Исаев', '+7 702 590 33 64', 164000, 4, '15 дек', 'c4'], ['Серик Сапаров', '+7 700 812 63 50', 129700, 3, '28 ноя', ''], ['Нурлан Жумабаев', '+7 702 664 13 27', 98600, 3, '11 дек', 'c1'],
+  ['Алихан Ермеков', '+7 747 655 20 49', 74900, 2, '9 дек', 'c3'], ['Кайрат Токаев', '+7 747 118 92 40', 58400, 2, '14 дек', 'c7'], ['Мадина Мухтарова', '+7 707 281 46 65', 42900, 1, '12 дек', 'c8'],
+  ['Арман Сейтов', '+7 701 482 19 07', 34900, 1, '30 ноя', 'c1'], ['Санжар Нуров', '+7 705 371 84 26', 22900, 1, '16 дек', 'c2'], ['Жандос Кемелов', '+7 777 430 11 92', 0, 0, '—', 'c5']
+].map(([n, ph, sp, vs, last, src], k) => ({ id: k + 1, n, ph, sp, vs, last, src, bn: Math.round(sp * BON * (0.35 + (k % 4) * 0.12) / 10) * 10 }));
 const ACC0 = { kaspi: 3410000, halyk: 5280000 };  // на расчётных счетах утром
 const BOX0 = { p1: 30000, p2: 40000, p3: 25000 };   // размен в кассе утром, остальное забрали вчера вечером
 /* Сегодняшние новые чеки и возвраты поверх исходных данных дня */
@@ -448,7 +463,7 @@ const xpRange = (a, b) => { const o = []; for (let i = b; i >= a; i--) xpDay(i).
 const xpLi = x => { const tx = x.cat === 'Такси', fd = x.cat === 'Вода и еда'; return `<div class="li"><span class="ico ${tx ? 'info' : fd ? 'good' : 'warn'}">${ic(tx ? 'truck' : fd ? 'bag' : 'box', 18)}</span><div class="tx"><b>${esc(x.x || x.cat)}</b><span>${x.x ? esc(x.cat) + ' · ' : ''}${esc(x.who)} · ${locN(x.pt)} · ${x.d == null || x.d === TI() ? 'сегодня' : dTxt(x.d)}, ${x.t}</span></div><div class="am">−${tg(x.s)}</div></div>`; };
 
 /* ===== Состояние ===== */
-const S = { v: 4, s: 'dash', role: null, cid: null, cf: 'all', fn: 'del', rv: null, wpt: 'p2', pt: 'p2', cart: [], disc: 0, pay: 'Kaspi QR', ph: '', src: '', cash: '', pq: '', pcat: 'Все', loc: 'all', cat: 'Все', sq: '', q: '', ch: 'Все', sel: 'c1', mode: 'days', lch: 'Все', pr: { dash: { k: 'today' }, sales: { k: 'mon' }, cash: { k: 'w7' } }, sid: null, rcv: 30 };
+const S = { v: 4, s: 'dash', role: null, cid: null, cf: 'all', fn: 'del', rv: null, wpt: 'p2', pt: 'p2', cart: [], disc: 0, pay: 'Kaspi QR', ph: '', src: '', cash: '', pq: '', pcat: 'Все', loc: 'all', cat: 'Все', sq: '', q: '', ch: 'Все', sel: 'c1', mode: 'days', lch: 'Все', pr: { dash: { k: 'today' }, sales: { k: 'mon' }, cash: { k: 'w7' } }, sid: null, cl: null, bu: false, clq: '', rcv: 30 };
 const LAST = {};
 let NAV = []; // меню задаёт кабинет: ROLES[...].nav
 
@@ -547,13 +562,14 @@ const VIEWS = {
   },
 
   pos() {
-    return `<div class="ph"><div><h1>Касса</h1><p>Продавец выбирает себя, сканирует вещи и принимает оплату: Kaspi, Halyk, карта или наличные. Продажа запишется на него, остаток точки уменьшится сам.</p></div>
-      <div class="pa"><span class="badge info">${ic('store', 14)}${locN(S.pt)} · ${esc(LOC.find(l => l.id === S.pt).a)}</span><button class="btn ghost" data-act="xp">${ic('cash', 16)}Расход из кассы</button></div></div>
+    const L = LOC.find(l => l.id === S.pt), kio = document.documentElement.classList.contains('kiosk');
+    return `<div class="ph pos-h"><div><h1>Касса · ${L.n}</h1><p>${esc(L.a)}. Сканируйте штрихкод или ищите по артикулу и названию — размер нажимается прямо в строке.</p></div>
+      <div class="pa"><span class="hk"><kbd>F2</kbd>поиск <kbd>F4</kbd>клиент <kbd>F9</kbd>оплата</span><button class="btn ghost" data-act="xp">${ic('cash', 16)}Расход из кассы</button><button class="btn ghost" data-act="kiosk">${ic('full', 16)}${kio ? 'Выйти из режима кассы' : 'Режим кассы'}</button></div></div>
     <div class="pos">
       <div class="card pl">
-        <div class="tools"><label class="inp s scan">${ic('scan', 18)}<input id="pq" placeholder="Сканируйте штрихкод или введите название" value="${esc(S.pq)}" autocomplete="off" aria-label="Штрихкод или название"></label></div>
-        <div class="tools"><div class="chips">${['Все', ...CATS].map(c => chip(S.pcat === c, 'pcat', c, c)).join('')}</div></div>
-        <div class="pg" id="pg">${posTiles()}</div></div>
+        <div class="tools"><label class="inp s scan">${ic('scan', 18)}<input id="pq" placeholder="Штрихкод, артикул или название" value="${esc(S.pq)}" autocomplete="off" aria-label="Штрихкод, артикул или название"></label></div>
+        <div class="tools"><div class="chips sm">${['Все', ...CATS].map(c => chip(S.pcat === c, 'pcat', c, c)).join('')}</div></div>
+        <div class="prl" id="pg">${posTiles()}</div></div>
       <div class="card cart" id="cart">${cartHTML()}</div>
     </div><button class="cbar${S.cart.length ? ' on' : ''}" id="cbar" data-act="tocart">${cbarHTML()}</button>`;
   },
@@ -911,6 +927,8 @@ function bindView() {
   if (sq) sq.addEventListener('input', e => { S.sq = e.target.value; $('#stb').innerHTML = stockRows(); });
   const cq = $('#cq', view);
   if (cq) cq.addEventListener('input', e => { S.q = e.target.value; $('#ctg').innerHTML = catTiles(); });
+  const clq = $('#clq', view);
+  if (clq) clq.addEventListener('input', e => { S.clq = e.target.value; $('#clt').innerHTML = clRows(); });
   const pq = $('#pq', view);
   if (pq) {
     pq.addEventListener('input', e => { S.pq = e.target.value; $('#pg').innerHTML = posTiles(); });
@@ -920,7 +938,8 @@ function bindView() {
       const v = e.target.value.trim(), b = BC[v];
       if (b) { addCart(b[0], PR[b[0]].sizes.indexOf(b[1])); S.pq = ''; e.target.value = ''; $('#pg').innerHTML = posTiles(); return; }
       const f = PR.filter(p => (S.pcat === 'Все' || p.cat === S.pcat) && hit(p, v));
-      if (f.length === 1) sizePick(f[0].i); else if (!f.length) toast(`${ic('alert', 16)}Такого штрихкода нет в базе`);
+      if (f.length === 1) { const p = f[0], av1 = p.sizes.map((z, j) => j).filter(j => p.st[posLoc()][j] > 0); if (av1.length === 1) { addCart(p.i, av1[0]); S.pq = ''; e.target.value = ''; $('#pg').innerHTML = posTiles(); } else toast(`${ic('scan', 16)}${esc(p.n)} — нажмите размер в строке`); }
+      else if (!f.length) toast(`${ic('alert', 16)}Такого штрихкода или артикула нет в базе`);
     });
     if (matchMedia('(pointer:fine)').matches) setTimeout(() => pq.focus({ preventScroll: true }), 60);
   }
@@ -1084,39 +1103,75 @@ const cartDisc = () => Math.round(cartSub() * S.disc / 100 / 100) * 100;
 const cartTot = () => cartSub() - cartDisc();
 const hit = (p, q) => { q = q.trim().toLowerCase(); return !q || (p.n + ' ' + p.col + ' ' + p.art + ' ' + p.cat).toLowerCase().includes(q) || p.bc.some(c => c.includes(q)); };
 function posTiles() {
-  const L = posLoc(), fl = PR.filter(p => (S.pcat === 'Все' || p.cat === S.pcat) && hit(p, S.pq));
-  if (!fl.length) return '<p class="sub" style="padding:24px;text-align:center;grid-column:1/-1">Ничего не нашли. Проверьте название или штрихкод.</p>';
-  return fl.map((p, k) => { const q = qty(p, L); return `<button class="ptl${q ? '' : ' none'}" data-act="pz" data-arg="${p.i}" style="--i:${k}">
-    <span class="ph3 ${dark(p.hex) ? 'dark-sw' : 'light-sw'}" style="background:${p.hex}">${ic(CI[p.cat], 30)}</span>
-    <span class="pn"><b>${esc(p.n)}</b><span>${esc(p.col)} · <span style="white-space:nowrap">${p.art}</span></span><span class="row"><span class="pr">${tg(p.p)}</span><span class="${q ? q <= 2 ? 'warn-t' : '' : 'bad-t'}">${q ? q + ' шт' : 'нет здесь'}</span></span></span></button>`; }).join('');
+  const L = posLoc(), q = S.pq.trim(), top = !q && S.pcat === 'Все';
+  let fl = PR.filter(p => (S.pcat === 'Все' || p.cat === S.pcat) && hit(p, q));
+  if (top) fl = [...fl].sort((a, b) => b.sold - a.sold);
+  if (!fl.length) return `<p class="sub" style="padding:24px;text-align:center">Ничего не нашли по «${esc(q)}». Проверьте артикул, название или штрихкод.</p>`;
+  return (top ? '<div class="pgh">Чаще всего покупают</div>' : '') + fl.map((p, k) => { const n = qty(p, L); return `<div class="prw${n ? '' : ' none'}" style="--i:${Math.min(k, 12)}">${sw(p, 18)}<div class="pn"><b>${esc(p.n)}</b><span>${esc(p.col)} · <span class="art">${p.art}</span></span></div><span class="pr">${tg(p.p)}</span>
+    <div class="szr">${p.sizes.map((z, j) => { const c = p.st[L][j]; return `<button class="sz${c ? '' : ' z'}" data-act="${c ? 'qadd' : 'pz'}" data-arg="${c ? p.i + '|' + j : p.i}" title="${c ? `${z}: в точке ${c} шт` : `${z}: нет в этой точке — посмотреть в других`}"><b>${z}</b><small>${c || '—'}</small></button>`; }).join('')}</div></div>`; }).join('');
+}
+const curCl = () => CL.find(c => c.id === S.cl);
+const maxBonus = () => Math.floor(cartTot() * BMAX / 100) * 100;
+const bonusUse = () => { const c = curCl(); return S.bu && c ? Math.min(c.bn, maxBonus()) : 0; };
+const payTot = () => cartTot() - bonusUse();
+function clientBox() {
+  const c = curCl();
+  if (c) { const lv = lvlOf(c), nx = LVL[LVL.indexOf(lv) + 1];
+    return `<div class="clb"><span class="ava sm">${av(c.n)}</span><div class="tx"><b>${esc(c.n)} ${badge(lv.n + (lv.d ? ' · −' + lv.d + '%' : ''), lv.d >= 10 ? 'warn' : lv.d ? 'info' : '', false)}</b><span>${esc(c.ph)} · ${c.vs} ${plw(c.vs, 'покупка', 'покупки', 'покупок')} на ${money(c.sp)}${nx ? ` · до «${nx.n}» ${money(nx.from - c.sp)}` : ''}</span></div><button class="ib sm" data-act="clx" aria-label="Убрать клиента из чека">${ic('x', 14)}</button></div>
+    ${c.bn ? `<label class="bnu"><input type="checkbox" id="cbu"${S.bu ? ' checked' : ''}><span>Списать бонусы</span><b>${tg(S.cart.length ? Math.min(c.bn, maxBonus()) : c.bn)}</b><span class="sub">из ${tg(c.bn)}</span></label>` : '<span class="sub hint">Бонусов пока нет — начислим 3% с этой покупки</span>'}`; }
+  return `<label class="inp s">${ic('phone', 16)}<input id="cph" type="tel" inputmode="tel" placeholder="Телефон клиента — скидка и бонусы" value="${esc(S.ph)}" autocomplete="off" aria-label="Телефон клиента"></label>`;
+}
+const clAdd = () => `<div class="cln"><span class="sub">Нет в базе — добавьте за пару секунд:</span><div class="row2"><input id="cln" placeholder="Имя клиента" autocomplete="off" aria-label="Имя клиента"><select id="csrc" aria-label="Откуда узнал о магазине">${opts(srcOpts(), S.src)}</select><button class="mini acc" data-act="cladd">${ic('plus', 14)}В базу</button></div></div>`;
+function clSug(d) {
+  if (d.length < 3) return '';
+  const f = CL.filter(c => dg(c.ph).includes(d)).slice(0, 3);
+  return (f.length ? `<div class="chips sm">${f.map(c => `<button class="chip" data-act="clp" data-arg="${c.id}">${esc(c.n)} · …${c.ph.slice(-5)}</button>`).join('')}</div>` : '') + (d.length >= 11 && !f.length ? clAdd() : '');
+}
+function pickCl(id) {
+  const c = CL.find(x => x.id === +id); if (!c) return;
+  const lv = lvlOf(c); Object.assign(S, { cl: c.id, ph: c.ph, disc: lv.d, src: c.src || '', bu: false }); upCart();
+  toast(`${ic('star', 16)}${esc(c.n)} · ${lv.n}${lv.d ? `, скидка ${lv.d}%` : ''}${c.bn ? ` · бонусов ${tg(c.bn)}` : ''}`);
 }
 function cartHTML() {
-  const L = posLoc(), sub = cartSub(), dc = cartDisc(), tot = sub - dc, n = sum(S.cart.map(c => c.q)), cash = +S.cash || 0;
-  const items = S.cart.length ? S.cart.map((c, x) => { const p = PR[c.i], max = p.st[L][c.k]; return `<div class="ci">${sw(p, 16)}<div class="tx"><b>${esc(p.n)}</b><span>Размер <b>${p.sizes[c.k]}</b> · ${esc(p.col)}</span></div>
-      <div class="qs"><button data-act="cq" data-arg="${x}|-1" aria-label="Меньше">${ic('minus', 14)}</button><b>${c.q}</b><button data-act="cq" data-arg="${x}|1" aria-label="Больше"${c.q >= max ? ' disabled' : ''}>${ic('plus', 14)}</button></div>
-      <div class="am">${tg(c.q * p.p)}</div><button class="ib sm" data-act="cdel" data-arg="${x}" aria-label="Убрать из чека">${ic('x', 14)}</button></div>`; }).join('')
-    : `<div class="empty">${ic('scan', 30)}<b>Чек пустой</b><span>Нажмите на вещь слева или отсканируйте штрихкод</span></div>`;
-  return `<div class="ch"><div><h3>Чек №${DB.no + 1}</h3><div class="sub">${locN(S.pt)} · ${S.sid ? 'продавец ' + esc(S.sid) : 'продавец не выбран'}</div></div>${S.cart.length ? '<button class="mini" data-act="cclr">Очистить</button>' : ''}</div>
-  <div class="sid${S.sid ? '' : ' need'}"><span>${S.sid ? 'Продаёт' : 'Кто продаёт? Выберите себя'}</span><div class="chips sm">${staffN(S.pt).map(n => chip(S.sid === n, 'sid', n, n)).join('')}</div></div>
+  const L = posLoc(), sub = cartSub(), dc = cartDisc(), bu = bonusUse(), tot = sub - dc - bu, n = sum(S.cart.map(c => c.q)), cash = +S.cash || 0, c = curCl();
+  const items = S.cart.length ? S.cart.map((it, x) => { const p = PR[it.i], max = p.st[L][it.k]; return `<div class="ci">${sw(p, 16)}<div class="tx"><b>${esc(p.n)}</b><span>Размер <b>${p.sizes[it.k]}</b> · ${esc(p.col)}</span></div>
+      <div class="qs"><button data-act="cq" data-arg="${x}|-1" aria-label="Меньше">${ic('minus', 14)}</button><b>${it.q}</b><button data-act="cq" data-arg="${x}|1" aria-label="Больше"${it.q >= max ? ' disabled' : ''}>${ic('plus', 14)}</button></div>
+      <div class="am">${tg(it.q * p.p)}</div><button class="ib sm" data-act="cdel" data-arg="${x}" aria-label="Убрать из чека">${ic('x', 14)}</button></div>`; }).join('')
+    : `<div class="empty">${ic('scan', 30)}<b>Чек пустой</b><span>Отсканируйте вещь или нажмите размер в списке</span></div>`;
+  const add = c && tot > 0 ? Math.round(tot * BON / 10) * 10 : 0;
+  return `<div class="ch"><div><h3>Чек №${DB.no + 1}</h3><div class="sub">${locN(S.pt)} · ${S.sid ? 'продавец ' + esc(S.sid) : 'продавец не выбран'}</div></div>${S.cart.length || c || S.sid ? '<button class="mini" data-act="cclr">Новый чек</button>' : ''}</div>
+  <div class="sid${S.sid ? '' : ' need'}"><span>${S.sid ? 'Продаёт' : 'Кто продаёт? Выберите себя'}</span><div class="chips sm">${staffN(S.pt).map(q => chip(S.sid === q, 'sid', q, q)).join('')}</div></div>
+  <div class="clw">${clientBox()}<div class="csug" id="csug">${c ? '' : clSug(dg(S.ph))}</div></div>
   <div class="cis">${items}</div>
   <div class="cf">
-    <div class="rw"><span>Скидка</span><div class="chips sm">${[0, 5, 10, 15].map(d => chip(S.disc === d, 'disc', d, d ? d + '%' : 'Нет')).join('')}</div></div>
-    <label class="inp s">${ic('phone', 16)}<input id="cph" type="tel" placeholder="Телефон покупателя — необязательно" value="${esc(S.ph)}" autocomplete="off" aria-label="Телефон покупателя"></label>
-    <label class="sel"><span>Откуда узнал о нас</span><select id="csrc" aria-label="Откуда узнал о магазине">${opts(srcOpts(), S.src)}</select></label>
-    <div class="rw"><span>Оплата</span><div class="chips sm">${PAY.map(p => chip(S.pay === p, 'payw', p, p)).join('')}</div></div>
+    <div class="rw"><span>Скидка${c && lvlOf(c).d ? ` · уровень «${lvlOf(c).n}»` : ''}</span><div class="chips sm">${[0, 5, 10, 15].map(d => chip(S.disc === d, 'disc', d, d ? d + '%' : 'Нет')).join('')}</div></div>
+    <div class="pays">${PAY.map(p => `<button class="payb${S.pay === p ? ' on' : ''}" data-act="payw" data-arg="${p}">${p}</button>`).join('')}</div>
     ${S.pay === 'Наличные' ? `<div class="rw"><label class="inp s cash">${ic('wallet', 16)}<input id="ccash" type="number" inputmode="numeric" min="0" step="100" placeholder="Получено наличными" value="${esc(S.cash)}" aria-label="Получено наличными"></label><span id="chg" class="sub">${cash >= tot && tot ? 'Сдача <b>' + tg(cash - tot) + '</b>' : cash ? '<span class="bad-t">Не хватает ' + tg(tot - cash) + '</span>' : ''}</span></div>` : ''}
-    <div class="tt"><div><span>${n} ${plw(n, 'вещь', 'вещи', 'вещей')}</span><span>${tg(sub)}</span></div>${dc ? `<div><span>Скидка ${S.disc}%</span><span>−${tg(dc)}</span></div>` : ''}<div class="big"><span>К оплате</span><span>${tg(tot)}</span></div></div>
-    <button class="btn pay" data-act="ckout"${S.cart.length && S.sid ? '' : ' disabled'}>${ic('check', 18)}${!S.cart.length ? 'Пробить чек' : !S.sid ? 'Сначала выберите продавца' : `Оплачено · ${tg(tot)}`}</button>
+    <div class="tt"><div><span>${n} ${plw(n, 'вещь', 'вещи', 'вещей')}</span><span>${tg(sub)}</span></div>${dc ? `<div><span>Скидка ${S.disc}%</span><span>−${tg(dc)}</span></div>` : ''}${bu ? `<div><span>Бонусами</span><span>−${tg(bu)}</span></div>` : ''}<div class="big"><span>К оплате</span><span>${tg(tot)}</span></div>${add ? `<div class="bn"><span>Клиенту начислим</span><span>+${tg(add)} бонусов</span></div>` : ''}</div>
+    <button class="btn pay" data-act="ckout"${S.cart.length && S.sid ? '' : ' disabled'}>${ic('check', 18)}${!S.cart.length ? 'Пробить чек' : !S.sid ? 'Сначала выберите продавца' : `Оплатить · ${tg(tot)}`}<kbd>F9</kbd></button>
   </div>`;
 }
 function bindCart() {
-  const ph = $('#cph'), src = $('#csrc'), cash = $('#ccash');
-  if (ph) ph.addEventListener('input', e => { S.ph = e.target.value; });
-  if (src) src.addEventListener('change', e => { S.src = e.target.value; });
-  if (cash) cash.addEventListener('input', e => { S.cash = e.target.value; const t = cartTot(), c = +S.cash || 0; $('#chg').innerHTML = c >= t && t ? 'Сдача <b>' + tg(c - t) + '</b>' : c ? '<span class="bad-t">Не хватает ' + tg(t - c) + '</span>' : ''; });
+  const ph = $('#cph'), cash = $('#ccash'), bu = $('#cbu');
+  if (ph) ph.addEventListener('input', e => {
+    S.ph = e.target.value; const d = dg(S.ph), ex = d.length >= 11 && CL.find(c => dg(c.ph) === d);
+    if (ex) return pickCl(ex.id);
+    $('#csug').innerHTML = clSug(d);
+  });
+  if (ph) ph.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = $('#csug [data-act="clp"]'); if (b) pickCl(b.dataset.arg); else if ($('#cln')) $('#cln').focus(); } });
+  if (bu) bu.addEventListener('change', e => { S.bu = e.target.checked; upCart(); });
+  if (cash) cash.addEventListener('input', e => { S.cash = e.target.value; const t = payTot(), v = +S.cash || 0; $('#chg').innerHTML = v >= t && t ? 'Сдача <b>' + tg(v - t) + '</b>' : v ? '<span class="bad-t">Не хватает ' + tg(t - v) + '</span>' : ''; });
 }
-const cbarHTML = () => { const n = sum(S.cart.map(c => c.q)); return n ? `<span>${ic('scan', 16)}В чеке ${n} ${plw(n, 'вещь', 'вещи', 'вещей')}</span><b>${tg(cartTot())} →</b>` : ''; };
-const upCart = () => { const c = $('#cart'); if (c) { c.innerHTML = cartHTML(); bindCart(); } const b = $('#cbar'); if (b) { b.innerHTML = cbarHTML(); b.classList.toggle('on', S.cart.length > 0); } };
+function clAddNow() {
+  const d = dg(S.ph), n = ($('#cln')?.value || '').trim();
+  if (d.length < 11) { toast(`${ic('alert', 16)}Введите номер полностью`); return; }
+  if (!n) { toast(`${ic('alert', 16)}Впишите имя клиента`); $('#cln')?.focus(); return; }
+  const id = Date.now(); CL.unshift({ id, n, ph: fmtPh(d), sp: 0, vs: 0, last: '—', src: $('#csrc')?.value || '', bn: 0, nw: 1, by: S.sid || locN(S.pt) });
+  S.src = CL[0].src; pickCl(id); toast(`${ic('check', 16)}${esc(n)} добавлен в базу клиентов`);
+}
+const focusScan = () => { const q = $('#pq'); if (q && matchMedia('(pointer:fine)').matches) q.focus({ preventScroll: true }); };
+const cbarHTML = () => { const n = sum(S.cart.map(c => c.q)); return n ? `<span>${ic('scan', 16)}В чеке ${n} ${plw(n, 'вещь', 'вещи', 'вещей')}</span><b>${tg(payTot())} →</b>` : ''; };
+const upCart = () => { const c = $('#cart'), f = document.activeElement?.id; if (c) { c.innerHTML = cartHTML(); bindCart(); if (f && f !== 'pq' && $('#' + f)) { const e = $('#' + f); e.focus({ preventScroll: true }); if (e.setSelectionRange && e.type !== 'number') e.setSelectionRange(e.value.length, e.value.length); } } const b = $('#cbar'); if (b) { b.innerHTML = cbarHTML(); b.classList.toggle('on', S.cart.length > 0); } };
 function addCart(i, k) {
   const p = PR[i], max = p.st[posLoc()][k], ex = S.cart.find(c => c.i === i && c.k === k);
   if ((ex ? ex.q : 0) >= max) { toast(`${ic('alert', 16)}В «${locN(posLoc())}» больше нет ${p.n} ${p.sizes[k]}`); return; }
@@ -1137,15 +1192,16 @@ function sizePick(i) {
 function checkout() {
   if (!S.cart.length) return;
   if (!S.sid) return needSel('Выберите, кто продаёт — чек запишется на этого продавца');
-  const L = posLoc(), tot = cartTot();
+  const L = posLoc(), cl = curCl(), bu = bonusUse(), tot = cartTot() - bu;
   if (S.pay === 'Наличные' && S.cash && +S.cash < tot) { toast(`${ic('alert', 16)}Наличных не хватает: нужно ещё ${tg(tot - S.cash)}`); return; }
   const items = S.cart.map(c => { const p = PR[c.i], was = p.st[L][c.k]; p.st[L][c.k] = Math.max(0, was - c.q); p.sold += c.q; return { i: c.i, sz: p.sizes[c.k], k: c.k, q: c.q, pr: p.p, was }; });
   DS[TODAY - 1][S.pt] += tot;
-  const r = { no: ++DB.no, t: nowHM(), c: S.pt, sel: S.sid, items, disc: cartDisc(), dp: S.disc, pay: S.pay, ph: S.ph.trim(), src: S.src, cash: S.pay === 'Наличные' ? +S.cash || 0 : 0, s: tot, nw: 1 };
+  const r = { no: ++DB.no, t: nowHM(), c: S.pt, sel: S.sid, items, disc: cartDisc(), dp: S.disc, bu, cl: cl ? cl.n : '', bn: cl ? Math.round(tot * BON / 10) * 10 : 0, pay: S.pay, ph: cl ? cl.ph : '', src: cl ? cl.src || '' : S.src, cash: S.pay === 'Наличные' ? +S.cash || 0 : 0, s: tot, nw: 1 };
   RC.unshift(r);
+  if (cl) { cl.bn = cl.bn - bu + r.bn; cl.sp += tot; cl.vs++; cl.last = 'сегодня'; }
   ev('sel', r.sel, `пробил чек №${r.no} на ${tg(tot)} · ${locN(S.pt)}`);
   const c = crBy(S.src); if (c) { c.sl++; c.rv += tot; }
-  Object.assign(S, { cart: [], disc: 0, ph: '', src: '', cash: '', pay: 'Kaspi QR', sid: null });
+  Object.assign(S, { cart: [], disc: 0, ph: '', src: '', cash: '', pay: 'Kaspi QR', sid: null, cl: null, bu: false });
   render(); rcModal(r.no, true);
 }
 function rcModal(no, fresh) {
@@ -1154,19 +1210,19 @@ function rcModal(no, fresh) {
   const paper = `<div class="rcp${r.ret ? ' ret' : ''}"><div class="rh"><b>ГАРДЕРОБ</b><span>мужская одежда</span><span>${loc ? esc(loc.a) : 'Интернет-магазин, доставка по городу'}</span></div>
     <div class="rm"><span>Чек №${r.no}</span><span>${r.dt || TODAY + '.12.2026'} ${r.t}</span></div><div class="rm"><span>Продавец</span><span>${esc(r.sel)}</span></div><hr>
     ${r.items.map(x => { const p = PR[x.i]; return `<div class="rl"><span>${esc(p.n)}, ${esc(p.col.toLowerCase())}<small>${p.art} · размер ${x.sz}${x.q > 1 ? ` · ${x.q} × ${tg(x.pr)}` : ''}</small></span><b>${tg(x.q * x.pr)}</b></div>`; }).join('')}<hr>
-    ${r.disc ? `<div class="rm"><span>Сумма</span><span>${tg(sub)}</span></div><div class="rm"><span>Скидка ${r.dp || ''}%</span><span>−${tg(r.disc)}</span></div>` : ''}
+    ${r.disc || r.bu ? `<div class="rm"><span>Сумма</span><span>${tg(sub)}</span></div>` : ''}${r.disc ? `<div class="rm"><span>Скидка ${r.dp || ''}%</span><span>−${tg(r.disc)}</span></div>` : ''}${r.bu ? `<div class="rm"><span>Оплачено бонусами</span><span>−${tg(r.bu)}</span></div>` : ''}
     <div class="rt"><span>ИТОГО</span><span>${tg(r.s)}</span></div><div class="rm"><span>${esc(r.pay)}</span><span>${tg(r.cash || r.s)}</span></div>
     ${r.cash > r.s ? `<div class="rm"><span>Сдача</span><span>${tg(r.cash - r.s)}</span></div>` : ''}
-    ${r.ret ? `<div class="rv">ВОЗВРАТ · ${r.ret}</div>` : ''}<p class="rf">Обмен и возврат — 14 дней с чеком и бирками.<br>Спасибо за покупку!</p></div>`;
+    ${r.cl ? `<hr><div class="rm"><span>Клиент</span><span>${esc(r.cl)}</span></div>${r.bn ? `<div class="rm"><span>Начислено бонусов</span><span>+${tg(r.bn)}</span></div>` : ''}` : ''}${r.ret ? `<div class="rv">ВОЗВРАТ · ${r.ret}</div>` : ''}<p class="rf">Обмен и возврат — 14 дней с чеком и бирками.<br>Спасибо за покупку!</p></div>`;
   const side = fresh ? `<div class="rs"><div class="ok">${ic('check', 22)}</div><h3>Оплачено ${tg(r.s)}</h3><p class="sub">Чек записан. Вот что изменилось в системе:</p>
       <div class="li"><span class="ico good">${ic('box', 18)}</span><div class="tx"><b>Остатки «${locN(L)}»</b><span>${r.items.map(x => `${esc(PR[x.i].n)} ${x.sz}: ${x.was} → ${PR[x.i].st[L][x.k]}`).join('<br>')}</span></div></div>
       <div class="li"><span class="ico info">${ic('bag', 18)}</span><div class="tx"><b>Выручка сегодня</b><span>${tg(dayTot(TODAY))} — уже на обзоре и в отчётах</span></div></div>
       ${crBy(r.src) ? `<div class="li"><span class="ico warn">${ic('target', 18)}</span><div class="tx"><b>Окупаемость рекламы</b><span>Продажа засчитана кампании «${esc(srcName(r.src))}»</span></div></div>` : ''}
-      ${r.ph ? `<div class="li"><span class="ico good">${ic('phone', 18)}</span><div class="tx"><b>Покупатель в базе</b><span>${esc(r.ph)} — можно позвать на распродажу</span></div></div>` : ''}</div>` : '';
+      ${r.cl ? (() => { const c = CL.find(x => x.n === r.cl && x.ph === r.ph); return `<div class="li"><span class="ico good">${ic('star', 18)}</span><div class="tx"><b>Клиент ${esc(r.cl)}</b><span>${r.bu ? `Списано ${tg(r.bu)} бонусов · ` : ''}начислено +${tg(r.bn)} · на счету ${tg(c ? c.bn : r.bn)}${c ? ` · уровень «${lvlOf(c).n}»` : ''}</span></div></div>`; })() : ''}</div>` : '';
   sheet(fresh ? 'Продажа прошла' : `Чек №${r.no}`, `${locN(r.c)} · ${r.t} · ${esc(r.sel)}`, `<div class="rcw${fresh ? '' : ' one'}">${paper}${side}</div>
     <div class="fa">${!fresh && !r.ret && S.role === 'sel' ? `<button class="btn ghost" data-act="rret" data-arg="${r.no}">${ic('undo', 16)}Оформить возврат</button>` : ''}
     <button class="btn ghost" data-act="rprn">${ic('printer', 16)}Печать</button>${r.ph && S.role !== 'own' ? `<button class="btn ghost" data-act="rwa" data-arg="${r.no}">${ic('msg', 16)}Чек в WhatsApp</button>` : ''}
-    <button class="btn" data-act="${fresh ? 'close' : 'close'}">${fresh ? ic('plus', 16) + 'Следующий покупатель' : 'Закрыть'}</button></div>`);
+    <button class="btn" data-act="${fresh ? 'nextc' : 'close'}">${fresh ? ic('plus', 16) + 'Следующий покупатель <kbd>Enter</kbd>' : 'Закрыть'}</button></div>`);
 }
 function refund(no) {
   const r = RC.find(x => x.no === no); if (!r || r.ret) return;
@@ -1181,9 +1237,9 @@ function refund(no) {
 }
 
 /* ===== Сохранение демо ===== */
-const KEY = 'garderob-demo-men-v4';
+const KEY = 'garderob-demo-men-v5';
 function snap() {
-  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV, ord: ORD, xp: XP };
+  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV, ord: ORD, xp: XP, cl: CL };
 }
 function save() { if (S.wiped) return; try { localStorage.setItem(KEY, JSON.stringify(snap())); } catch (e) { /* в песочнице хранилище может быть закрыто */ } }
 function wipe() { S.wiped = 1; try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { /* нет доступа к хранилищу */ } }
@@ -1197,6 +1253,7 @@ function load() {
   if (d.ev) EV.splice(0, EV.length, ...d.ev);
   if (d.ord) ORD.splice(0, ORD.length, ...d.ord);
   if (d.xp) XP.splice(0, XP.length, ...d.xp);
+  if (d.cl) CL.splice(0, CL.length, ...d.cl);
   LD.forEach(l => { l.typing = 0; });
 }
 
@@ -1220,16 +1277,16 @@ const ROLES = {
     can: ['Выручка и прибыль в реальном времени', 'Деньги в кассах и на счетах Kaspi и Halyk', 'Продажи и расходы каждого продавца'],
     nav: [
       { id: 'dash', t: 'Обзор', i: 'grid', g: 'Бизнес' }, { id: 'sales', t: 'Продажи', i: 'bag', g: 'Бизнес' },
-      { id: 'leads', t: 'Заявки', i: 'inbox', g: 'Бизнес', b: () => LD.filter(l => l.st === 0).length }, { id: 'team', t: 'Команда', i: 'users', g: 'Бизнес' },
+      { id: 'leads', t: 'Заявки', i: 'inbox', g: 'Бизнес', b: () => LD.filter(l => l.st === 0).length }, { id: 'team', t: 'Команда', i: 'users', g: 'Бизнес' }, { id: 'clients', t: 'Клиенты', i: 'star', g: 'Бизнес' },
       { id: 'stock', t: 'Остатки', i: 'box', g: 'Товар', b: () => lowList().length }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Товар' }, { id: 'reorder', t: 'Дозаказ', i: 'truck', g: 'Товар', b: () => reoAll().filter(r => r.urg === 2).length },
       { id: 'cash', t: 'Касса и счета', i: 'cash', g: 'Деньги' }, { id: 'ads', t: 'Реклама', i: 'target', g: 'Деньги' }, { id: 'money', t: 'Финансы', i: 'wallet', g: 'Деньги' }]
   },
   sel: {
     t: 'Касса точки', who: () => locN(S.pt), ic: 'scan', home: 'pos', get bell() { return S.pt === LP ? 'chat' : ''; },
     d: 'Общий компьютер в магазине с принтером чеков. Один вход на точку: продавец выбирает себя в каждом чеке, заявке и расходе.',
-    can: ['Касса: сканер, Kaspi, Halyk, карта, наличные', 'Продажа записывается на выбранного продавца', 'Расходы из кассы: вода, еда, такси', 'Точка 2 ведёт заявки WhatsApp и Instagram'],
+    can: ['Касса: скан, артикул, клиент и оплата за минуту', 'Продажа записывается на выбранного продавца', 'Расходы из кассы: вода, еда, такси', 'Точка 2 ведёт заявки WhatsApp и Instagram'],
     btn: () => `<button class="btn new" data-act="xp">${ic('cash', 16)}Расход из кассы</button>`,
-    nav: [{ id: 'pos', t: 'Касса', i: 'scan', g: 'Работа' }, { id: 'my', t: 'Продажи точки', i: 'bag', g: 'Работа' }, { id: 'stock', t: 'Наличие', i: 'box', g: 'Товар' }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Товар' }]
+    nav: [{ id: 'pos', t: 'Касса', i: 'scan', g: 'Работа' }, { id: 'my', t: 'Продажи точки', i: 'bag', g: 'Работа' }, { id: 'clients', t: 'Клиенты', i: 'star', g: 'Работа' }, { id: 'stock', t: 'Наличие', i: 'box', g: 'Товар' }, { id: 'cat', t: 'Ассортимент', i: 'hanger', g: 'Товар' }]
   },
   wh: {
     t: 'Склад', who: () => WHN, ic: 'box', home: 'recv',
@@ -1241,7 +1298,7 @@ const ROLES = {
 };
 const role = () => ROLES[S.role] || ROLES.own;
 const isLd = () => S.role === 'sel' && S.pt === LP;
-const navOf = r => r === 'sel' && S.pt === LP ? [...ROLES.sel.nav.slice(0, 2), { id: 'chat', t: 'Чаты', i: 'msg', g: 'Заявки', b: unread }, { id: 'leads', t: 'Воронка', i: 'inbox', g: 'Заявки' }, ...ROLES.sel.nav.slice(2)] : ROLES[r].nav;
+const navOf = r => r === 'sel' && S.pt === LP ? [...ROLES.sel.nav.slice(0, 3), { id: 'chat', t: 'Чаты', i: 'msg', g: 'Заявки', b: unread }, { id: 'leads', t: 'Воронка', i: 'inbox', g: 'Заявки' }, ...ROLES.sel.nav.slice(3)] : ROLES[r].nav;
 function needSel(t) {
   toast(`${ic('alert', 16)}${t || 'Сначала выберите, кто из продавцов ведёт заявку'}`);
   $$('.sid.need,.who-l.need').forEach(w => { w.classList.remove('shake'); void w.offsetWidth; w.classList.add('shake'); });
@@ -1771,6 +1828,26 @@ async function ordPdf(arg) {
   toast(`${ic('down', 16)}PDF готов: заявка №${doc.no}, ${pages.length} ${plw(pages.length, 'страница', 'страницы', 'страниц')}`);
 }
 
+/* Клиенты */
+function clRows() {
+  const q = S.clq.trim().toLowerCase(), d = dg(q);
+  const f = CL.filter(c => !q || c.n.toLowerCase().includes(q) || (d.length >= 3 && dg(c.ph).includes(d)));
+  return f.map(c => { const lv = lvlOf(c); return `<tr><td><div class="prd"><span class="ava sm">${av(c.n)}</span><div class="nm"><b>${esc(c.n)}</b><span>${esc(c.ph)}</span></div></div></td><td>${badge(lv.n + (lv.d ? ' · −' + lv.d + '%' : ''), lv.d >= 10 ? 'warn' : lv.d ? 'info' : '', false)}</td><td class="r">${c.vs}</td><td class="r"><b>${tg(c.sp)}</b></td><td class="r">${tg(c.bn)}</td><td>${c.nw ? `<span class="good-t">новый · ${esc(c.by || '')}</span>` : esc(c.last)}</td><td class="sub">${esc(c.src ? srcName(c.src) : 'Пришёл сам')}</td></tr>`; }).join('') || '<tr><td colspan="7" class="sub">Никого не нашли</td></tr>';
+}
+VIEWS.clients = () => {
+  const nw = CL.filter(c => c.nw).length, rep2 = CL.filter(c => c.vs > 1).length, bn = sum(CL.map(c => c.bn));
+  return `<div class="ph"><div><h1>Клиенты</h1><p>База покупателей всех точек. Продавец находит клиента по телефону прямо в чеке — скидка по уровню подставляется сама, бонусы начисляются с каждой покупки.</p></div></div>
+  <div class="grid k4 rk">
+    ${kpi('Клиентов в базе', CL.length, 'num', nw ? `+${nw} ${plw(nw, 'новый', 'новых', 'новых')} сегодня` : 'Новых сегодня пока нет', 'hero')}
+    ${kpi('Покупают повторно', rep2 / CL.length * 100, 'p', `${rep2} из ${CL.length} — больше одной покупки`)}
+    ${kpi('Бонусов на счетах', bn, 'tg', 'Клиенты могут списать их при покупке')}
+    ${kpi('Средняя сумма покупок', sum(CL.map(c => c.sp)) / CL.length, 'tg', 'На одного клиента за всё время')}
+  </div>
+  <div class="card how" style="margin-bottom:14px"><span class="ico info">${ic('star', 18)}</span><div><b>Как работает скидка и бонусы</b><p class="sub">${LVL.map(l => `«${l.n}»${l.from ? ` — от ${money(l.from)} покупок` : ''}${l.d ? `, скидка ${l.d}%` : ', без скидки'}`).join(' · ')}. С каждой покупки — ${BON * 100}% бонусами, списать можно до ${BMAX * 100}% чека.</p></div></div>
+  <div class="card"><div class="ch"><div><h3>Все клиенты</h3><div class="sub">Новые — сверху, дальше — кто купил больше всего</div></div><label class="inp s" style="max-width:300px">${ic('search', 16)}<input id="clq" placeholder="Имя или телефон" value="${esc(S.clq)}" autocomplete="off" aria-label="Поиск клиента"></label></div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Клиент</th><th>Уровень</th><th class="r">Покупок</th><th class="r">Сумма</th><th class="r">Бонусы</th><th>Последняя</th><th>Откуда пришёл</th></tr></thead><tbody id="clt">${clRows()}</tbody></table></div></div>`;
+};
+
 /* Касса и счета: где сейчас деньги */
 VIEWS.cash = () => {
   const C = cashNow(), P = per('cash'), xs = xpRange(P.a, P.b), xt = sum(xs.map(x => x.s));
@@ -1871,10 +1948,21 @@ const ACT = {
   },
   cq: a => { const [x, d] = a.split('|').map(Number), c = S.cart[x]; if (!c) return; const max = PR[c.i].st[posLoc()][c.k]; c.q = Math.min(max, c.q + d); if (c.q < 1) S.cart.splice(x, 1); upCart(); },
   cdel: x => { S.cart.splice(+x, 1); upCart(); },
-  cclr: () => { S.cart = []; S.disc = 0; upCart(); },
+  cclr: () => { Object.assign(S, { cart: [], disc: 0, cl: null, ph: '', bu: false, src: '', cash: '', sid: null, pay: 'Kaspi QR' }); upCart(); focusScan(); },
   disc: d => { S.disc = +d; upCart(); },
   payw: p => { S.pay = p; upCart(); },
   ckout: () => checkout(),
+  qadd: a => { const [i, k] = a.split('|').map(Number); addCart(i, k); if (S.pq) { S.pq = ''; const q = $('#pq'); if (q) q.value = ''; $('#pg').innerHTML = posTiles(); } focusScan(); },
+  clp: id => pickCl(id),
+  clx: () => { Object.assign(S, { cl: null, ph: '', disc: 0, bu: false, src: '' }); upCart(); },
+  cladd: () => clAddNow(),
+  nextc: () => { closeM(); focusScan(); },
+  kiosk: () => {
+    const h = document.documentElement, on = !h.classList.contains('kiosk'); h.classList.toggle('kiosk', on);
+    try { if (on) h.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* полный экран недоступен */ }
+    try { if (on && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { S.wl = l; }).catch(() => {}); else if (S.wl) { S.wl.release(); S.wl = null; } } catch (e) { /* без блокировки сна */ }
+    render(); if (on) toast(`${ic('full', 16)}Режим кассы: экран не гаснет, меню скрыто`); focusScan();
+  },
   sid: n => { S.sid = S.sid === n ? null : n; upCart(); },
   xp: () => xpForm(),
   lsid: a => { const [id, n] = a.split('|'), l = LD.find(x => x.id === +id); if (!l || l.mgr === n) return; const was = l.mgr; l.mgr = n; ensure(l).m.push({ k: 'sys', x: was ? `Заявку передали: ${was} → ${n}` : `Заявку ведёт ${n}`, t: nowHM() }); render(); },
@@ -1926,7 +2014,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !modal.hidden) closeM();
   else if (e.key === 'Escape' && S.role && $('#who') && !$('#who').hidden) ACT.whox();
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { const q = $('#q'); if (q && q.offsetParent) { e.preventDefault(); q.focus(); } }
-  if (e.key === 'Enter' && e.target.matches('tr[data-act],.li[data-act],.wc[data-act],.lc[data-act]')) { const t = e.target; ACT[t.dataset.act]?.(t.dataset.arg); }
+  if (e.key === 'Enter' && e.target.matches?.('tr[data-act],.li[data-act],.wc[data-act],.lc[data-act]')) { const t = e.target; ACT[t.dataset.act]?.(t.dataset.arg); }
+});
+document.addEventListener('keydown', e => {
+  if (S.role !== 'sel' || S.s !== 'pos') return;
+  if (!modal.hidden) { if (e.key === 'Enter' && $('.dlg .rs') && !e.target.matches?.('input,textarea,select')) { e.preventDefault(); ACT.nextc(); } return; }
+  if (e.key === 'F2') { e.preventDefault(); focusScan(); }
+  else if (e.key === 'F4') { e.preventDefault(); const p = $('#cph'); if (p) p.focus(); }
+  else if (e.key === 'F9') { e.preventDefault(); checkout(); }
 });
 addEventListener('hashchange', route);
 try { const r = JSON.parse(localStorage.getItem(RKEY) || 'null'); if (r && ROLES[r.r]) { S.role = r.r; if (r.pt) S.pt = r.pt; NAV = navOf(r.r); } } catch (e) { /* нет хранилища */ }
