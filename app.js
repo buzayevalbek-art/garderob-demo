@@ -73,6 +73,9 @@ const I = {
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9Z"/>',
   full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   play: '<path d="M7 4.5v15l12.5-7.5Z"/>',
   coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
@@ -476,6 +479,87 @@ function collectForm() {
     toast(diff ? `${ic('alert', 16)}Сдано ${tg(s)}. ${diff < 0 ? 'Недостача' : 'Излишек'} ${tg(Math.abs(diff))} — владелец увидит` : `${ic('check', 16)}Сдано ${tg(s)}, всё сошлось. В кассе размен ${tg(keep)}`);
   });
 }
+/* ===== Инвентаризация: слепой пересчёт товара ===== */
+function invRec(loc, who, d, t, cat, sh, ex, fact) {
+  const q = a => sum(a.map(x => x[2])), m = (a, f) => sum(a.map(x => x[2] * f(PR[x[0]])));
+  const shQ = q(sh), exQ = q(ex);
+  return { loc, who, d, t, cat, sh, ex, fact, sys: fact + shQ - exQ, shQ, exQ, shS: m(sh, p => p.p), shB: m(sh, p => p.b), exS: m(ex, p => p.p) };
+}
+const invCatQty = (loc, cat) => sum(PR.filter(p => cat === 'Все' || p.cat === cat).map(p => qty(p, loc)));
+const pk = (i, k) => { const p = PR[i % PR.length]; return [p.i, k % p.sizes.length]; };
+const INVH = [
+  invRec('p1', 'Арман', TI() - 3, '21:35', 'Все', [[...pk(5, 1), 1], [...pk(17, 2), 1]], [], invCatQty('p1', 'Все')),
+  invRec('wh', 'Бекзат', TI() - 6, '18:10', 'Все', [], [], invCatQty('wh', 'Все')),
+  invRec('p3', 'Данияр', TI() - 9, '09:20', PR[11 % PR.length].cat, [[...pk(11, 1), 1]], [[...pk(11, 0), 1]], invCatQty('p3', PR[11 % PR.length].cat)),
+  invRec('p2', 'Алия', TI() - 12, '21:50', 'Все', [[...pk(9, 0), 1]], [], invCatQty('p2', 'Все'))
+];
+const invLoc = () => S.role === 'wh' ? 'wh' : S.pt;
+const invScope = iv => PR.filter(p => (iv.cat === 'Все' || p.cat === iv.cat) && (qty(p, iv.loc) > 0 || p.sizes.some((_, k) => iv.cnt[p.i + '|' + k])));
+const invSzTxt = a => a.map(x => `${esc(PR[x[0]].n)} ${PR[x[0]].sizes[x[1]]}${x[2] > 1 ? ' × ' + x[2] : ''}`).join(', ');
+const invLi = h => `<div class="li"><span class="ico ${h.shQ ? 'bad' : 'good'}">${ic('clip', 18)}</span><div class="tx"><b>${locN(h.loc)} · ${h.cat === 'Все' ? (h.loc === 'wh' ? 'весь склад' : 'вся точка') : esc(h.cat)} · считал ${esc(h.who)}</b><span>${h.d === TI() ? 'сегодня' : dTxt(h.d)}, ${h.t} · по системе ${h.sys} шт, посчитали ${h.fact} шт${h.shQ ? ` · <b class="bad-t">недостача: ${invSzTxt(h.sh)}</b>` : ''}${h.exQ ? ` · <span class="good-t">излишек: ${invSzTxt(h.ex)}</span>` : ''}${!h.shQ && !h.exQ ? ' · всё сошлось' : ''}</span></div><div class="am${h.shQ ? ' bad-t' : ''}">${h.shQ ? '−' + tg(h.shS) : 'сошлось'}</div></div>`;
+function invRows(iv) {
+  const f = invScope(iv).filter(p => hit(p, S.ivq || ''));
+  return f.map(p => { const t = sum(p.sizes.map((_, k) => iv.cnt[p.i + '|' + k] || 0)); return `<tr class="${S.ivf === p.i ? 'flash' : ''}"><td>${prd(p)}</td><td><div class="szr">${p.sizes.map((z, k) => { const c = iv.cnt[p.i + '|' + k] || 0; return `<button class="sz${c ? ' on' : ''}" data-act="ivp" data-arg="${p.i}|${k}" aria-label="${esc(p.n)}, размер ${z}: посчитано ${c}. Добавить 1">${z} <b>${c}</b></button>`; }).join('')}</div></td><td class="r"><b>${t}</b> шт</td><td class="r">${t ? `<button class="mini" data-act="ivz" data-arg="${p.i}">Обнулить</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="4" class="sub">Ничего не нашли</td></tr>';
+}
+function invActive(iv) {
+  const ps = invScope(iv), cn = sum(Object.values(iv.cnt)), done = ps.filter(p => p.sizes.some((_, k) => iv.cnt[p.i + '|' + k])).length;
+  return `<div class="ph"><div><h1>Пересчёт · ${locN(iv.loc)}</h1><p>Считает ${esc(iv.who)} · ${iv.cat === 'Все' ? 'весь товар' : esc(iv.cat)}. Пересчёт слепой: сколько вещей должно быть, система покажет только в конце — так честнее.</p></div>
+    <div class="pa"><button class="btn ghost" data-act="ivx">Отменить</button><button class="btn" data-act="ivf">${ic('check', 16)}Завершить пересчёт</button></div></div>
+    <div class="card ivp"><div class="ivn"><b>${cn}</b><span>${plw(cn, 'вещь посчитана', 'вещи посчитано', 'вещей посчитано')}</span></div><div class="ivn"><b>${done} из ${ps.length}</b><span>моделей отмечено</span></div>
+      <label class="inp ivs">${ic('scan', 16)}<input id="iq" placeholder="Сканируйте бирку или введите название" value="${esc(S.ivq || '')}" autocomplete="off" aria-label="Скан бирки или поиск модели"></label></div>
+    <div class="card"><div class="scroll"><table class="tbl ivt"><thead><tr><th>Модель</th><th>Посчитано по размерам — нажмите размер, чтобы добавить 1</th><th class="r">Всего</th><th></th></tr></thead><tbody id="ivb">${invRows(iv)}</tbody></table></div></div>`;
+}
+function ivStart() {
+  const L = invLoc(), ns = S.role === 'wh' ? [WHN] : staffN(L);
+  form('Начать пересчёт', `${locN(L)}. Выберите, кто считает и что: весь товар или одну категорию. Пока идёт пересчёт, лучше не продавать вещи из этой категории.`, [
+    { k: 'who', l: 'Кто считает', t: 'select', o: ns, v: S.sid || ns[0] },
+    { k: 'cat', l: 'Что считаем', t: 'select', o: [['Все', L === 'wh' ? 'Весь склад' : 'Всю точку'], ...CATS.filter(c => PR.some(p => p.cat === c && qty(p, L) > 0))] }
+  ], d => { S.iv = { loc: L, who: d.who, cat: d.cat, cnt: {}, t: nowHM() }; S.ivq = ''; S.ivf = null; render(); toast(`${ic('clip', 16)}Пересчёт начат: сканируйте бирки или нажимайте размеры`); });
+}
+function ivAdd(i, k) {
+  const iv = S.iv; if (!iv) return; const p = PR[i];
+  if (iv.cat !== 'Все' && p.cat !== iv.cat) { toast(`${ic('alert', 16)}${esc(p.n)} — не из категории «${esc(iv.cat)}». Отложите и посчитайте отдельно`); return; }
+  iv.cnt[i + '|' + k] = (iv.cnt[i + '|' + k] || 0) + 1; S.ivf = i; render();
+}
+function invRes(iv) {
+  const ps = invScope(iv), sh = [], ex = []; let sys = 0, fact = 0;
+  ps.forEach(p => p.sizes.forEach((z, k) => { const a = p.st[iv.loc][k], c = iv.cnt[p.i + '|' + k] || 0; sys += a; fact += c; if (c < a) sh.push([p.i, k, a - c]); if (c > a) ex.push([p.i, k, c - a]); }));
+  return { ps, sys, fact, sh, ex, un: ps.filter(p => !p.sizes.some((_, k) => iv.cnt[p.i + '|' + k])) };
+}
+function ivFinish() {
+  const iv = S.iv; if (!iv) return; const r = invRes(iv), h = invRec(iv.loc, iv.who, TI(), nowHM(), iv.cat, r.sh, r.ex, r.fact);
+  const ln = (a, cls, sg) => a.map(x => { const p = PR[x[0]]; return `<div class="li">${sw(p)}<div class="tx"><b>${esc(p.n)} · ${p.sizes[x[1]]}</b><span>${p.art} · по системе ${p.st[iv.loc][x[1]]}, посчитали ${iv.cnt[p.i + '|' + x[1]] || 0}</span></div><div class="am ${cls}">${sg}${x[2]} шт · ${tg(x[2] * p.p)}</div></div>`; }).join('');
+  sheet('Итог пересчёта', `${locN(iv.loc)} · ${iv.cat === 'Все' ? 'весь товар' : esc(iv.cat)} · считал ${esc(iv.who)}`, `
+    <div class="ivsum"><div><small>По системе</small><b>${h.sys} шт</b></div><div><small>Посчитали</small><b>${h.fact} шт</b></div><div class="${h.shQ ? 'bad' : ''}"><small>Недостача</small><b>${h.shQ} шт</b><span>${tg(h.shS)} · закуп ${tg(h.shB)}</span></div><div class="${h.exQ ? 'good' : ''}"><small>Излишек</small><b>${h.exQ} шт</b><span>${tg(h.exS)}</span></div></div>
+    ${r.un.length ? `<div class="card how warnc"><span class="ico warn">${ic('alert', 18)}</span><div class="tx"><b>Не отмечено ${r.un.length} ${plw(r.un.length, 'модель', 'модели', 'моделей')}</b><span>Они считаются как 0 штук. Если вы их не нашли — проведите, если забыли посчитать — вернитесь к пересчёту.</span></div></div>` : ''}
+    <div class="ivl">${h.shQ ? `<h4>Недостача — проверьте примерочные, склад и отложенные вещи</h4>${ln(r.sh, 'bad-t', '−')}` : ''}${h.exQ ? `<h4>Излишек — вещь есть, а в системе её нет</h4>${ln(r.ex, 'good-t', '+')}` : ''}${!h.shQ && !h.exQ ? '<div class="li"><span class="ico good">' + ic('check', 18) + '</span><div class="tx"><b>Всё сошлось</b><span>Остатки в системе совпадают с полкой</span></div></div>' : ''}</div>
+    <div class="fa"><button class="btn ghost" data-act="close">Вернуться к пересчёту</button><button class="btn" data-act="iva">${ic('check', 16)}Провести и исправить остатки</button></div>`);
+}
+function ivApply() {
+  const iv = S.iv; if (!iv) return; const r = invRes(iv), h = invRec(iv.loc, iv.who, TI(), nowHM(), iv.cat, r.sh, r.ex, r.fact);
+  r.ps.forEach(p => p.sizes.forEach((z, k) => { p.st[iv.loc][k] = iv.cnt[p.i + '|' + k] || 0; }));
+  INVH.unshift(h); ev(S.role === 'wh' ? 'wh' : 'sel', iv.who, `провёл инвентаризацию: ${h.shQ ? 'недостача ' + h.shQ + ' шт на ' + tg(h.shS) : 'всё сошлось'}`);
+  S.iv = null; S.ivq = ''; closeM(); render();
+  toast(h.shQ || h.exQ ? `${ic('alert', 16)}Остатки исправлены. Недостача ${h.shQ} шт на ${tg(h.shS)} — владелец увидит` : `${ic('check', 16)}Всё сошлось, остатки подтверждены`);
+}
+
+/* ===== Анализ товара: хиты, ходовые, медленные, неликвид ===== */
+const AGE = p => 14 + (p.i * 37 + 11) % 150;   // дней с прихода партии (демо)
+const ABG = [['Хит', 'good'], ['Ходовой', 'info'], ['Медленный', 'warn'], ['Неликвид', 'bad']];
+function abcAll() {
+  const rs = PR.map(p => { const tot = qtyAll(p), pace = p.sold / 30; return { p, rv: p.sold * p.p, pr: p.sold * (p.p - p.b), tot, pace, days: pace ? Math.round(tot / pace) : 999, mk: Math.round((p.p - p.b) / p.b * 100), age: AGE(p), fr: tot * p.b }; }).sort((a, b) => b.rv - a.rv);
+  const all = sum(rs.map(r => r.rv)); let c = 0;
+  rs.forEach(r => { const st = c / all; c += r.rv; r.g = r.days > 150 && r.age > 75 ? 3 : st < .5 ? 0 : st < .85 ? 1 : 2; });
+  return rs;
+}
+function abcDo(r) {
+  if (r.g === 3) return r.p.mkd ? '<span class="sub">Уценено −20% · перепечатать ценники</span>' : `<button class="mini acc" data-act="mkd" data-arg="${r.p.i}">Уценить на 20%</button>`;
+  const q = reo(r.p).q;
+  if (r.g === 2) return '<span class="sub">Не дозаказывать · выставить на видное место</span>';
+  return q ? `<button class="mini${r.g === 0 ? ' acc' : ''}" data-act="go" data-arg="reorder">Дозаказать ${q} шт</button>` : '<span class="sub">Держать в наличии</span>';
+}
+const hbars = (a, v, f) => { const m = Math.max(...a.map(v), 1); return `<div class="hb">${a.map((r, i) => `<div class="hr"><span class="n" title="${esc(r.p.n)}">${esc(r.p.n)}</span><div class="trk"><i style="width:${Math.max(3, v(r) / m * 100)}%;--d:${i}"></i></div><span class="va">${f(v(r))}</span></div>`).join('')}</div>`; };
+
 const XPN = { 'Вода и еда': ['Обед', 'Вода и чай', 'Кофе и перекус'], 'Такси': ['Такси до склада', 'Такси — отвезти заказ', 'Такси домой после закрытия'], 'Хозтовары': ['Средство для стёкол', 'Мусорные пакеты'], 'Пакеты и упаковка': ['Пакеты', 'Скотч и бирки'], 'Другое': ['Мелочи'] };
 const XPX = {};
 function xpDay(i) {
@@ -977,6 +1061,17 @@ function bindView() {
     });
     if (matchMedia('(pointer:fine)').matches) setTimeout(() => pq.focus({ preventScroll: true }), 60);
   }
+  const iq = $('#iq', view);
+  if (iq) {
+    iq.addEventListener('input', e => { S.ivq = e.target.value; $('#ivb').innerHTML = invRows(S.iv); });
+    iq.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const v = e.target.value.trim(), b = BC[v];
+      if (b) { S.ivq = ''; ivAdd(b[0], PR[b[0]].sizes.indexOf(b[1])); return; }
+      if (v) toast(`${ic('scan', 16)}Нажмите размер в строке модели`);
+    });
+    if (matchMedia('(pointer:fine)').matches) setTimeout(() => iq.focus({ preventScroll: true }), 60);
+  }
   if ($('#cart', view)) bindCart();
   bindRoles();
 }
@@ -1292,7 +1387,7 @@ function refund(no) {
 /* ===== Сохранение демо ===== */
 const KEY = 'garderob-demo-men-v6';
 function snap() {
-  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV, ord: ORD, xp: XP, cl: CL, inc: INC };
+  return { day: TODAY, st: PR.map(p => p.st), sold: PR.map(p => p.sold), ds: DS, rc: RC, db: DB, ld: LD, cr: CR.map(c => [c.sl, c.rv, c.ld, c.on]), ex: EXP.map(e => e.v), mv: MV, pu: PU, ev: EV, ord: ORD, xp: XP, cl: CL, inc: INC, inv: INVH, pp: PR.map(p => [p.p, p.mkd || 0]) };
 }
 function save() { if (S.wiped) return; try { localStorage.setItem(KEY, JSON.stringify(snap())); } catch (e) { /* в песочнице хранилище может быть закрыто */ } }
 function wipe() { S.wiped = 1; try { localStorage.removeItem(KEY); localStorage.removeItem(RKEY); } catch (e) { /* нет доступа к хранилищу */ } }
@@ -1308,6 +1403,8 @@ function load() {
   if (d.xp) XP.splice(0, XP.length, ...d.xp);
   if (d.cl) CL.splice(0, CL.length, ...d.cl);
   if (d.inc) INC.splice(0, INC.length, ...d.inc);
+  if (d.inv) INVH.splice(0, INVH.length, ...d.inv);
+  if (d.pp) d.pp.forEach((x, i) => { if (PR[i]) { PR[i].p = x[0]; PR[i].mkd = x[1]; } });
   LD.forEach(l => { l.typing = 0; });
 }
 
@@ -1326,7 +1423,7 @@ const dayPlan = pt => { const a = DS.slice(Math.max(0, TODAY - 8), TODAY - 1).ma
 const unread = () => sum(LD.map(l => ensure(l).un || 0));
 const ROLES = {
   own: {
-    t: 'Владелец', who: () => 'Владелец', ic: 'eye', home: 'dash', bell: 'leads',
+    t: 'Владелец', who: () => 'Азамат', ic: 'eye', home: 'dash', bell: 'leads',
     d: 'Видит всё: выручку, остатки, заявки, рекламу, прибыль и работу каждого сотрудника. Ничего не вводит — только контролирует.',
     can: ['Выручка и прибыль в реальном времени', 'Деньги в кассах и на счетах Kaspi и Halyk', 'Продажи и расходы каждого продавца'],
     nav: [
@@ -1351,6 +1448,12 @@ const ROLES = {
   }
 };
 const role = () => ROLES[S.role] || ROLES.own;
+(() => {
+  const A = { id: 'abc', t: 'Анализ товара', i: 'chart', g: 'Товар' }, H = { id: 'help', t: 'Инструкция', i: 'book', g: 'Помощь' };
+  const o = ROLES.own.nav; o.splice(o.findIndex(n => n.id === 'cat') + 1, 0, A); o.splice(o.findIndex(n => n.id === 'reorder') + 1, 0, { id: 'inv', t: 'Инвентаризация', i: 'clip', g: 'Товар' }); o.push(H);
+  ROLES.sel.nav.push({ id: 'inv', t: 'Инвентаризация', i: 'clip', g: 'Товар' }, H);
+  const w = ROLES.wh.nav; w.push({ ...A, g: 'Склад' }, { id: 'inv', t: 'Инвентаризация', i: 'clip', g: 'Склад' }, H);
+})();
 const isLd = () => S.role === 'sel' && S.pt === LP;
 const navOf = r => r === 'sel' && S.pt === LP ? [...ROLES.sel.nav.slice(0, 3), { id: 'chat', t: 'Чаты', i: 'msg', g: 'Заявки', b: unread }, { id: 'leads', t: 'Воронка', i: 'inbox', g: 'Заявки' }, ...ROLES.sel.nav.slice(3)] : ROLES[r].nav;
 function needSel(t) {
@@ -1896,6 +1999,117 @@ function clRows() {
   const f = CL.filter(c => !q || c.n.toLowerCase().includes(q) || (d.length >= 3 && dg(c.ph).includes(d)));
   return f.map(c => `<tr><td><div class="prd"><span class="ava sm">${av(c.n)}</span><div class="nm"><b>${esc(c.n)}</b><span>${esc(c.ph)}</span></div></div></td><td class="r">${c.vs}</td><td class="r"><b>${tg(c.sp)}</b></td><td class="r">${tg(c.bn)}</td><td>${c.nw ? `<span class="good-t">новый · ${esc(c.by || '')}</span>` : esc(c.last)}</td><td class="sub">${esc(c.src ? srcName(c.src) : 'Пришёл сам')}</td></tr>`).join('') || '<tr><td colspan="6" class="sub">Никого не нашли</td></tr>';
 }
+VIEWS.abc = () => {
+  const rs = abcAll(), all = sum(rs.map(r => r.rv)), G = g => rs.filter(r => r.g === g), sh = a => Math.round(sum(a.map(r => r.rv)) / all * 100), f = S.abg == null ? rs : G(S.abg), dead = G(3);
+  return `<div class="ph"><div><h1>Анализ товара</h1><p>Какие модели приносят деньги, какие продаются ровно, а какие лежат и замораживают деньги. Считается по продажам за 30 дней во всех точках и онлайн.</p></div></div>
+    <div class="grid k4 rk">
+      ${kpi('Хиты', G(0).length, 'num', `${plw(G(0).length, 'модель даёт', 'модели дают', 'моделей дают')} ${sh(G(0))}% выручки`, 'hero')}
+      ${kpi('Ходовые', G(1).length, 'num', `Ещё ${sh(G(1))}% выручки — продаются ровно`)}
+      ${kpi('Медленные', G(2).length, 'num', `${sh(G(2))}% выручки — не дозаказывать`)}
+      ${kpi('Неликвид', dead.length, 'num', dead.length ? `Заморожено ${money(sum(dead.map(r => r.fr)))} по закупу` : 'Залежавшегося товара нет')}
+    </div>
+    <div class="grid g11">
+      <div class="card"><div class="ch"><div><h3>Лучшие по выручке</h3><div class="sub">За 30 дней</div></div></div>${hbars(rs.slice(0, 7), r => r.rv, money)}</div>
+      <div class="card"><div class="ch"><div><h3>Лучшие по прибыли</h3><div class="sub">Выручка минус закуп — не всегда то же самое</div></div></div>${hbars([...rs].sort((a, b) => b.pr - a.pr).slice(0, 7), r => r.pr, money)}</div>
+    </div>
+    <div class="card how" style="margin:14px 0"><span class="ico info">${ic('chart', 18)}</span><div class="tx"><b>Как делим</b><span>Сортируем модели по выручке. <b>Хиты</b> — первые, кто вместе даёт около половины выручки. <b>Ходовые</b> — следующие до 85%. <b>Медленные</b> — остальные. <b>Неликвид</b> — партия лежит дольше 2,5 месяцев, а остатка хватит больше чем на 5 месяцев продаж. «Хватит на» = остаток ÷ продажи в день.</span></div></div>
+    <div class="card"><div class="tools"><div class="chips">${chip(S.abg == null, 'abg', 'all', `Все · ${rs.length}`)}${ABG.map((g, j) => chip(S.abg === j, 'abg', j, `${g[0]} · ${G(j).length}`)).join('')}</div></div>
+      <div class="scroll"><table class="tbl"><thead><tr><th>Модель</th><th class="r">Продано за 30 дн</th><th class="r">Выручка</th><th class="r">Наценка</th><th class="r">Остаток</th><th class="r">Хватит на</th><th>Группа</th><th>Что делать</th></tr></thead><tbody>
+      ${f.map(r => `<tr><td>${prd(r.p)}</td><td class="r">${r.p.sold} шт</td><td class="r"><b>${tg(r.rv)}</b></td><td class="r">${r.mk}%</td><td class="r">${r.tot} шт</td><td class="r ${r.days < 21 ? 'bad-t' : r.days > 150 ? 'warn-t' : ''}">${r.days > 365 ? 'больше года' : r.days + ' дн'}</td><td>${badge(ABG[r.g][0], ABG[r.g][1], false)}</td><td>${abcDo(r)}</td></tr>`).join('')}</tbody></table></div></div>`;
+};
+
+VIEWS.inv = () => {
+  if (S.iv) return invActive(S.iv);
+  const own = S.role === 'own', L = invLoc(), hs = own ? INVH : INVH.filter(h => h.loc === L), m = INVH.filter(h => h.d >= TI() - 30), last = l => INVH.find(h => h.loc === l.id);
+  return `<div class="ph"><div><h1>Инвентаризация</h1><p>${own ? 'Результаты пересчётов на точках и складе: где, когда и на сколько не сошлось. Пересчёт делают продавцы и склад, вы видите итог.' : `Пересчёт товара в «${locN(L)}». Сканируйте бирки или нажимайте размеры — система сама сравнит с остатками и покажет недостачу.`}</p></div>
+    ${own ? '' : `<div class="pa"><button class="btn" data-act="ivs">${ic('clip', 16)}Начать пересчёт</button></div>`}</div>
+    <div class="grid k4 rk">
+      ${kpi('Пересчётов за 30 дней', m.length, 'num', `${new Set(m.map(h => h.loc)).size} из ${LOC.length} мест`, 'hero')}
+      ${kpi('Недостача за 30 дней', sum(m.map(h => h.shS)), 'tg', `${sum(m.map(h => h.shQ))} шт · по закупу ${tg(sum(m.map(h => h.shB)))}`)}
+      ${kpi('Излишки', sum(m.map(h => h.exQ)), 'sht', 'Вещи, которых не было в системе')}
+      ${kpi('Давно не считали', LOC.filter(l => !last(l) || last(l).d < TI() - 30).length, 'num', LOC.map(l => `${l.n}: ${last(l) ? (last(l).d === TI() ? 'сегодня' : dTxt(last(l).d)) : 'не было'}`).join(' · '))}
+    </div>
+    <div class="card how" style="margin-bottom:14px"><span class="ico info">${ic('clip', 18)}</span><div class="tx"><b>Как проходит пересчёт</b><span>1. «Начать пересчёт» — выбрать себя и категорию. 2. Сканировать каждую вещь или нажимать её размер — система не показывает, сколько должно быть. 3. «Завершить» — система покажет недостачу и излишек. 4. Проверить примерочные и склад и «Провести» — остатки исправятся.</span></div></div>
+    <div class="card"><div class="ch"><div><h3>История пересчётов</h3><div class="sub">${own ? 'Все точки и склад' : locN(L)}</div></div></div>${hs.map(invLi).join('') || '<p class="sub">Пересчётов ещё не было</p>'}</div>`;
+};
+
+/* ===== Инструкция ===== */
+const GD = [
+  { id: 'sale', t: 'Продажа на кассе', who: 'Продавец', where: 'Касса точки → «Касса»', steps: [
+    'Раздел <b>«Касса»</b> — главный экран точки, держите его открытым весь день. Кнопка <b>«Режим кассы»</b> разворачивает его на весь экран и не даёт компьютеру уснуть.',
+    'Найдите вещь. Быстрее всего — <b>отсканировать штрихкод</b> на бирке: вещь сразу попадёт в чек нужного размера. Без сканера наберите в строке поиска <b>артикул</b> (например, MN-1005) или <b>название</b> — «джинсы», «пальто». Клавиша F2 ставит курсор в поиск.',
+    'В строке модели нажмите <b>нужный размер</b> — вещь добавится в чек. Серый размер закончился в этой точке: система подскажет, где он есть.',
+    'Вверху чека нажмите <b>своё имя</b>. Продажа запишется на вас — из этого считается ваша выручка и процент. Без выбора продавца чек не пробить.',
+    'Спросите номер телефона и введите <b>последние 4–6 цифр</b> в поле клиента (F4). Выберите клиента из подсказки. Нового клиента добавьте кнопкой «Добавить» — нужны только имя и телефон.',
+    'С каждой покупки клиенту начисляется <b>2% бонусами</b> — сумма видна в итогах чека. Если клиент хочет оплатить бонусами, поставьте галочку <b>«Списать бонусы»</b> — до 30% чека.',
+    'Скидку 5, 10 или 15% ставьте, только если её разрешил владелец.',
+    'Выберите оплату. <b>Наличные</b>: введите, сколько дал клиент, — система покажет сдачу. <b>Kaspi QR, Kaspi Red, Halyk QR или карта</b>: сумма сама уходит на терминал, клиент платит, и чек закрывается после ответа терминала. Вручную на терминале ничего вводить не нужно.',
+    'Нажмите <b>«Пробить чек»</b> (F9). Чек печатается, остаток точки уменьшается, выручка и бонусы клиента обновляются сразу. Enter — следующий покупатель.'],
+    tips: ['Ошиблись до оплаты — уберите позицию крестиком или нажмите «Новый чек».', 'Возврат: «Продажи точки» → нужный чек → «Оформить возврат». Вещь вернётся в остаток, деньги — тем же способом, каким платили.'] },
+  { id: 'del', t: 'Заявка из WhatsApp и Instagram с доставкой', who: 'Продавец Точки 2', where: 'Касса Точки 2 → «Чаты» и «Воронка»', steps: [
+    'Все сообщения из WhatsApp Business и Instagram Direct приходят в раздел <b>«Чаты»</b> на кассе Точки 2. Новая заявка отмечена цифрой, рядом видно, из какой рекламы пришёл клиент.',
+    'Откройте чат и над полем ответа нажмите <b>своё имя</b>. Заявку ведёте вы — продажа по ней запишется на вас.',
+    'Справа видно, что хочет клиент и <b>в каких точках и на складе есть его размер</b>. Отвечайте быстрыми кнопками: «Размер есть», «Фото», «Счёт Kaspi», «Адрес точки» — или пишите сами.',
+    'Клиент согласен на доставку — нажмите <b>«Счёт Kaspi»</b>. Клиенту уходит счёт, заявка переходит в этап <b>«Ждём оплату»</b>.',
+    'Деньги пришли — нажмите <b>«Оплачено»</b>. Откроется онлайн-чек: проверьте продавца и способ оплаты и сохраните. Продажа записана, вещь списана со склада.',
+    'Склад видит заказ в списке <b>«Онлайн-заказы к сборке»</b> и проходит шаги <b>«Собрать заказ» → «Упаковать» → «Передать курьеру»</b>. Когда заказ передан курьеру, клиенту автоматически уходит сообщение.',
+    'Курьер доставил — нажмите <b>«Доставлено»</b>. Заявка в этапе «Выполнена», владелец видит её в воронке и в окупаемости рекламы.'],
+    tips: ['Клиент передумал — нажмите «Отказ» и укажите причину. Владелец увидит, почему теряются заявки.', 'Отвечайте в течение 10–15 минут: чем быстрее ответ, тем чаще клиент покупает.'] },
+  { id: 'pick', t: 'Самовывоз: отложить вещь в точке', who: 'Продавец Точки 2', where: 'Касса Точки 2 → «Чаты»', steps: [
+    'Клиент хочет сначала примерить — нажмите <b>«Адрес точки»</b>. Клиент получит адрес и часы работы, вещь откладывается, этап — <b>«Вещь отложена»</b>.',
+    'Клиент подтвердил, когда придёт, — нажмите <b>«Клиент придёт»</b>.',
+    'Клиент пришёл и купил — <b>«Купил в точке»</b>. Откроется чек с нужной точкой и продавцом: выберите оплату и сохраните. Заявка выполнена, продажа засчитана рекламе, из которой пришёл клиент.'],
+    tips: ['Держите отложенную вещь не дольше суток, иначе её не смогут купить другие.'] },
+  { id: 'xp', t: 'Расход из кассы: такси, еда, вода', who: 'Продавец', where: 'Касса точки → кнопка «Расход»', steps: [
+    'Взяли деньги из кассы — <b>сразу запишите расход</b>. Кнопка <b>«Расход»</b> есть в шапке кассы, кнопка «Расход из кассы» — в разделе «Продажи точки».',
+    'В поле «Кто потратил» выберите <b>себя</b>.',
+    `Выберите, <b>на что</b>: ${Object.keys(XPN).join(', ').toLowerCase()}.`,
+    'Введите <b>сумму</b> и короткий комментарий: «такси до склада за размером», «обед».',
+    'Нажмите <b>«Сохранить»</b>. Наличные в кассе уменьшатся на эту сумму, расход появится в «Продажах точки» и у владельца в «Касса и счета».'],
+    tips: ['Чек из такси или магазина оставляйте в кассе до вечера.', 'Незаписанный расход вечером покажется как недостача при инкассации.'] },
+  { id: 'inc', t: 'Инкассация: сдать наличные', who: 'Продавец, вечером при закрытии', where: 'Касса точки → «Продажи точки» → «Инкассация»', steps: [
+    'В конце дня откройте <b>«Продажи точки»</b> и нажмите <b>«Инкассация»</b>. Система покажет, сколько наличных <b>должно быть</b> в кассе: утренний размен + продажи наличными − расходы.',
+    'Пересчитайте наличные и введите, <b>сколько их фактически</b>.',
+    'Оставьте <b>размен на завтра</b> — система подставит обычную сумму. Остальное сдаётся.',
+    'Выберите, <b>кто сдаёт</b> и <b>кому</b>: инкассатору Halyk на счёт, владельцу лично или в сейф на складе.',
+    'Сохраните. Если сумма не сошлась, система сразу покажет <b>недостачу или излишек</b> — владелец увидит это в «Касса и счета».'],
+    tips: ['Сданное инкассатору появится на счёте Halyk.', 'Владелец видит все инкассации за период и сколько раз была недостача.'] },
+  { id: 'inv', t: 'Инвентаризация: пересчёт товара', who: 'Продавец на точке или склад', where: '«Инвентаризация» → «Начать пересчёт»', steps: [
+    'Откройте раздел <b>«Инвентаризация»</b> и нажмите <b>«Начать пересчёт»</b>.',
+    'Выберите <b>себя</b> и <b>что считаем</b>: всю точку или одну категорию, например только джинсы. По категориям удобно считать по частям в течение недели.',
+    'Пересчёт <b>слепой</b>: система не показывает, сколько вещей должно быть. Так честнее — считают то, что реально лежит.',
+    'Берите каждую вещь и <b>сканируйте бирку</b> — счётчик её размера увеличится на 1. Без сканера нажимайте <b>размер</b> в строке модели столько раз, сколько вещей на полке. Ошиблись — «Обнулить» и посчитать модель заново.',
+    'Посчитали всё — нажмите <b>«Завершить пересчёт»</b>. Система сравнит с остатками и покажет <b>недостачу</b> (чего нет) и <b>излишек</b> (что лишнее) — в штуках и тенге.',
+    'Проверьте расхождения: вещь могла остаться в примерочной, на складе или среди отложенных. Потом нажмите <b>«Провести»</b> — остатки исправятся, итог увидит владелец.'],
+    tips: ['Считайте до открытия или после закрытия, когда нет продаж.', 'Всю точку — раз в месяц, по одной категории — раз в неделю.'] },
+  { id: 'abc', t: 'Какой товар ходовой, а какой лежит', who: 'Владелец и склад', where: '«Товар» → «Анализ товара»', steps: [
+    'Откройте <b>«Анализ товара»</b>. Система берёт продажи за 30 дней по всем точкам и онлайн.',
+    'Все модели разделены на группы. <b>Хиты</b> — несколько моделей, которые вместе дают около половины выручки. <b>Ходовые</b> — стабильно продаются. <b>Медленные</b> — продаются редко. <b>Неликвид</b> — лежит больше 2,5 месяцев, а остатка хватит на полгода и больше.',
+    'Смотрите не только на штуки, но и на <b>прибыль</b>. Футболки продаются чаще, но одно пальто может принести больше денег.',
+    'Колонка <b>«Хватит на»</b> — на сколько дней хватит остатка при нынешних продажах. Хиту, которого хватит на 10 дней, нужен дозаказ. Неликвиду с запасом на год — уценка.',
+    'Для неликвида нажмите <b>«Уценить на 20%»</b>: новая цена сразу появится на всех кассах, останется перепечатать ценники.'],
+    tips: ['Хиты не должны заканчиваться: пустой размер хита каждый день теряет продажи.', 'Неликвид — это замороженные деньги: система показывает, сколько закупа в нём лежит.'] },
+  { id: 'reo', t: 'Что и сколько дозаказать', who: 'Владелец и склад', where: '«Товар» → «Дозаказ»', steps: [
+    'Откройте <b>«Дозаказ»</b>. Система сама считает по каждой модели и размеру: <b>продажи в день × (срок поставки + запас) − остаток − то, что уже едет</b>.',
+    'Вверху выберите, на сколько дней держать запас после прихода: 21, 30, 45 или 60.',
+    'Модели помечены: <b>«Срочно»</b> — закончатся раньше, чем придёт поставка; <b>«Пора заказать»</b>; <b>«Не хватает размеров»</b>.',
+    'Заказ разбит <b>по поставщикам</b>: Гуанчжоу, Стамбул, Бишкек, местный цех. У каждого свой срок доставки.',
+    'Нажмите <b>«Заявка в PDF»</b> — получится готовая заявка поставщику с размерами и суммой. Отправьте её поставщику в WhatsApp.',
+    'Отправленная заявка запоминается: пока товар едет, система не закажет его повторно. Когда товар придёт, склад делает <b>«Приёмку»</b> — остатки пополнятся.'] },
+  { id: 'own', t: 'Что Азамату проверять каждый день', who: 'Владелец', where: 'Кабинет владельца', steps: [
+    '<b>«Обзор»</b> — выручка за день и за период, выполнение плана, сравнение точек.',
+    '<b>«Касса и счета»</b> — наличные в каждой кассе, поступления на Kaspi и Halyk, инкассации и расхождения, расходы продавцов.',
+    '<b>«Команда»</b> — кто сколько продал и сколько заявок обработал.',
+    '<b>«Заявки» и «Реклама»</b> — сколько клиентов пришло из каждой рекламы и окупилась ли она.',
+    '<b>«Анализ товара» и «Дозаказ»</b> — что срочно заказать, а что уценить.',
+    '<b>«Инвентаризация»</b> — недостачи по точкам и когда последний раз считали.'] }
+];
+VIEWS.help = () => `<div class="ph"><div><h1>Инструкция</h1><p>Как работать в системе: по шагам, для продавцов, склада и владельца. Нажмите «Показать в движении» — система сама пройдёт все шаги на настоящих экранах и подпишет каждый.</p></div><div class="pa"><button class="btn ghost" data-act="print">${ic('printer', 16)}Распечатать</button></div></div>
+  <div class="gtoc">${GD.map((g, j) => `<button data-act="gto" data-arg="${g.id}"><span>${j + 1}</span>${g.t}</button>`).join('')}</div>
+  ${GD.map((g, j) => `<section class="card gch" id="g-${g.id}"><div class="gh"><span class="gn">${j + 1}</span><div class="gt"><h2>${g.t}</h2><div class="sub">${g.who} · ${g.where}</div></div><button class="btn gdemo" data-act="gdemo" data-arg="${g.id}">${ic('play', 16)}Показать в движении</button></div>
+    <ol class="gst">${g.steps.map(x => `<li>${x}</li>`).join('')}</ol>
+    ${g.tips ? `<div class="gtp">${g.tips.map(t => `<p>${ic('star', 14)}<span>${t}</span></p>`).join('')}</div>` : ''}</section>`).join('')}`;
+
 VIEWS.clients = () => {
   const nw = CL.filter(c => c.nw).length, rep2 = CL.filter(c => c.vs > 1).length, bn = sum(CL.map(c => c.bn));
   return `<div class="ph"><div><h1>Клиенты</h1><p>База покупателей всех точек. Продавец находит клиента по телефону прямо в чеке — с каждой покупки клиенту начисляется 2% бонусами.</p></div></div>
@@ -1967,9 +2181,9 @@ function xpForm() {
 /* ===== Демо-показ: продажа и заявка сами проходят по шагам ===== */
 const DEMO = { on: 0, k: 0 };
 const zz = ms => new Promise(r => setTimeout(r, ms));
-function demoCap(t, n, all) {
+function demoCap(t, n, all, prep) {
   let c = $('#dcap'); if (!c) { document.body.insertAdjacentHTML('beforeend', '<div class="dcap" id="dcap" role="status" aria-live="polite"></div>'); c = $('#dcap'); }
-  if (t) c.innerHTML = `${n ? `<span class="dn">${n}/${all}</span>` : `<span class="dn ok">${ic('check', 14)}</span>`}<span class="dt">${t}</span>${n ? '<button class="mini" data-act="dstop">Стоп</button>' : ''}`;
+  if (t) c.innerHTML = prep ? `<span class="dn">…</span><span class="dt">${t}</span>` : `${n ? `<span class="dn">${n}/${all}</span>` : `<span class="dn ok">${ic('check', 14)}</span>`}<span class="dt">${t}</span>${n ? '<button class="mini" data-act="dstop">Стоп</button>' : DEMO.g ? '<button class="mini" data-act="ghelp">К инструкции</button>' : ''}`;
   c.classList.toggle('on', !!t);
 }
 async function dHit(el, fb) {
@@ -1988,7 +2202,7 @@ async function demoRun(steps, done) {
   if (DEMO.on) return; DEMO.on = 1; DEMO.k++; const t0 = Date.now(); document.documentElement.classList.add('demo');
   try {
     for (let k = 0; k < steps.length; k++) { demoCap(steps[k][0], k + 1, steps.length); await steps[k][1](); if (!DEMO.on) throw 0; await zz(350); }
-    demoCap(done(Math.round((Date.now() - t0) / 1000))); setTimeout(() => demoCap(''), 5000);
+    demoCap(done(Math.round((Date.now() - t0) / 1000))); const kk = DEMO.k; setTimeout(() => { if (!DEMO.on && DEMO.k === kk) { demoCap(''); DEMO.g = 0; } }, DEMO.g ? 14000 : 5000);
   } catch (e) { if (e) console.error(e); demoCap(''); }
   finally { DEMO.on = 0; document.documentElement.classList.remove('demo'); }
 }
@@ -2017,7 +2231,7 @@ function demoLead(mode) {
   if (!isLd()) { toast(`${ic('alert', 16)}Заявки ведёт ${locN(LP)} — войдите в её кассу`); return; }
   const del = mode === 'del', sk = p => p.sizes.findIndex((z, j) => p.st.wh[j] > 0 && p.st[LP][j] > 0);
   const p = PR.filter(x => x.cat !== 'Аксессуары' && sk(x) >= 0).sort((a, b) => b.sold - a.sold)[DEMO.k % 5], k = sk(p);
-  const nm = ['Ринат К.', 'Азамат Б.', 'Ильяс Т.', 'Олжас Н.', 'Мирас Д.'][DEMO.k % 5], id = Date.now(), who = staffN(LP)[(DEMO.k + 2) % 3];
+  const nm = ['Ринат К.', 'Бауыржан С.', 'Ильяс Т.', 'Олжас Н.', 'Мирас Д.'][DEMO.k % 5], id = Date.now(), who = staffN(LP)[(DEMO.k + 2) % 3];
   const mv = () => dHit(`#cinfo [data-act="mv"][data-arg="${id}"]`, () => ACT.mv(String(id)));
   const pay = async (pm, note) => { await dHit(`#cinfo [data-act="mv"][data-arg="${id}"]`, () => ACT.mv(String(id))); await zz(900); const f = $('#frm'); if (!f) return; f.querySelector('[name=pay]').value = pm; await dHit('#frm button[type=submit]', () => f.requestSubmit()); await zz(note); };
   const steps = [
@@ -2030,7 +2244,7 @@ function demoLead(mode) {
     ...(del ? [
       ['Отправляет фото товара', async () => { await dHit('.qr [data-arg="photo"]', () => quick('photo')); await zz(3100); }],
       ['Выставляет счёт Kaspi — заявка «Ждём оплату»', async () => { await dHit('.qr [data-arg="bill"]', () => quick('bill')); await zz(3100); }],
-      [`Клиент оплатил — онлайн-продажа записалась на ${who}`, () => pay('Kaspi QR', 1300)],
+      [`Клиент оплатил — онлайн-продажа записана, продавец: ${who}`, () => pay('Kaspi QR', 1300)],
       ['Склад собирает заказ', mv], ['Заказ упакован', mv],
       ['Передают курьеру — клиенту ушло сообщение', async () => { await mv(); await zz(900); }],
       ['Курьер доставил — заявка выполнена', mv]
@@ -2042,6 +2256,109 @@ function demoLead(mode) {
   ];
   demoRun(steps, sec => del ? `Заявка прошла путь за ${sec} сек: сообщение → ответ → счёт Kaspi → оплата → сборка → упаковка → курьер → доставлено` : `Самовывоз за ${sec} сек: сообщение → отложили → клиент пришёл и оплатил на кассе`);
 }
+
+/* ===== Инструкция: показ в движении ===== */
+async function dLook(el, ms = 1500) {
+  if (!DEMO.on) throw 0;
+  const e = typeof el === 'string' ? $(el) : el;
+  if (e) { e.scrollIntoView({ block: 'center', behavior: 'smooth' }); e.classList.add('dhit'); await zz(ms); e.classList.remove('dhit'); } else await zz(400);
+  if (!DEMO.on) throw 0;
+}
+async function dSel(sel, v) { const e = $(sel); if (!e) return; e.classList.add('dhit'); await zz(500); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); await zz(600); e.classList.remove('dhit'); }
+async function asRole(r, pt) { if (S.role !== r || (r === 'sel' && pt && S.pt !== pt)) { setRole(r, pt); await zz(1400); } }
+async function onView(v) { if (S.s !== v) { go(v); await zz(1000); } scrollTo({ top: 0, behavior: 'smooth' }); await zz(300); }
+const selPt = () => S.role === 'sel' ? S.pt : 'p1';
+const kpiCash = () => $$('#view .kpi').find(k => k.textContent.includes('Наличные'));
+function demoXp() {
+  const ns = staffN(S.pt), who = ns[DEMO.k % ns.length], cat = DEMO.k % 2 ? 'Вода и еда' : 'Такси', sm = cat === 'Такси' ? '2400' : '2800', x = cat === 'Такси' ? 'Такси до склада за размером' : 'Обед';
+  demoRun([
+    ['Продавец взял деньги из кассы — сразу записывает расход', async () => { await onView('my'); await dLook(kpiCash(), 1600); }],
+    ['Нажимает «Расход из кассы»', () => dHit('#view [data-act="xp"]', xpForm)],
+    [`Выбирает себя: ${who}`, () => dSel('[name=who]', who)],
+    [`На что потратил: ${cat.toLowerCase()}`, () => dSel('[name=cat]', cat)],
+    ['Вводит сумму и комментарий', async () => { await dType('[name=s]', sm, 140); await dType('[name=x]', x, 40); await zz(400); }],
+    ['Сохраняет — наличные в кассе сразу уменьшились', async () => { await dHit('#frm button[type=submit]', () => $('#frm').requestSubmit()); await zz(700); await dLook(kpiCash(), 1800); }],
+    ['Расход виден в списке точки, а владелец видит его в «Касса и счета»', () => dLook($$('#view .li').find(l => l.textContent.includes(x)), 2200)]
+  ], () => `Расход ${tg(+sm)} записан. Потратил ${who} — касса уменьшилась, владелец видит, кто и на что`);
+}
+function demoInc() {
+  const ns = staffN(S.pt), who = ns[0];
+  demoRun([
+    ['Вечер, закрываем точку: открываем «Продажи точки»', async () => { await onView('my'); await dLook(kpiCash(), 1600); }],
+    ['Нажимаем «Инкассация» — система показывает, сколько наличных должно быть', async () => { await dHit('#view [data-act="cinc"]', collectForm); await dLook('#frm .sub', 2200); }],
+    [`Кто сдаёт: ${who}`, () => dSel('[name=who]', who)],
+    ['Кому: инкассатору Halyk — деньги пойдут на счёт', () => dSel('[name=to]', 'bank')],
+    ['Пересчитали наличные — на 500 ₸ меньше, чем по системе', async () => { const sys = +$('[name=fact]').value, keep = +$('[name=keep]').value; await dType('[name=fact]', String(Math.max(0, sys - 500)), 110); if (sys - 500 <= keep) await dType('[name=keep]', '0', 110); await zz(500); }],
+    ['Оставляем размен на завтра — остальное сдаём', () => dLook('[name=keep]', 1400)],
+    ['Сохраняем — недостача сразу записана', async () => { await dHit('#frm button[type=submit]', () => $('#frm').requestSubmit()); await zz(800); await dLook($$('#view .li').find(l => l.textContent.includes('сдал')), 2200); }],
+    ['Владелец Азамат видит инкассацию и расхождение в «Касса и счета»', async () => { await asRole('own'); await onView('cash'); await dLook($$('#view .card').find(c => c.querySelector('h3')?.textContent.startsWith('Инкассация')), 2800); }]
+  ], () => `Инкассация сдана: в кассе остался размен. Сдавал ${who}, недостача 500 ₸ видна владельцу`);
+}
+function demoInv() {
+  const L = invLoc();
+  const cs = CATS.map(c => { const ps = PR.filter(p => p.cat === c && qty(p, L) > 0); return { c, ps, n: sum(ps.map(p => qty(p, L))) }; }).filter(x => x.ps.length >= 3).sort((a, b) => a.n - b.n);
+  const C = cs.find(x => x.n >= 6) || cs[0], ps = C.ps.slice(0, 6), who = S.role === 'wh' ? WHN : staffN(L)[1 % staffN(L).length], ex = ps[0], miss = ps[ps.length - 1];
+  let missed = 0;
+  demoRun([
+    ['Открываем «Инвентаризация» и начинаем пересчёт', async () => { S.iv = null; await onView('inv'); await dHit('#view [data-act="ivs"]', ivStart); }],
+    [`Кто считает: ${who}. Что считаем: ${C.c.toLowerCase()}`, async () => { await dSel('[name=who]', who); await dSel('[name=cat]', C.c); await dHit('#frm button[type=submit]', () => $('#frm').requestSubmit()); await zz(400); }],
+    ['Пересчёт слепой: сколько вещей должно быть, система не показывает', () => dLook('#view .ph p', 2000)],
+    ['Сканируем бирки — каждая вещь добавляет 1 к своему размеру', async () => { for (const p of ps.slice(0, 2)) { const k = p.st[L].findIndex(q => q > 0); await dType('#iq', p.bc[k], 25); $('#iq').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await zz(800); } }],
+    ['Без сканера — нажимаем размер столько раз, сколько вещей на полке', async () => {
+      for (const p of ps) for (let k = 0; k < p.sizes.length; k++) {
+        let want = p.st[L][k]; if (p === miss && want && !missed) { want--; missed = 1; } if (p === ex && k === 0) want++;
+        for (let j = S.iv.cnt[p.i + '|' + k] || 0; j < want; j++) { if (!DEMO.on) throw 0; const b = $(`[data-act="ivp"][data-arg="${p.i}|${k}"]`); if (b) { b.scrollIntoView({ block: 'nearest' }); b.click(); } else ivAdd(p.i, k); await zz(130); }
+      }
+      await zz(500);
+    }],
+    ['Посчитали всё — нажимаем «Завершить пересчёт»', async () => { scrollTo({ top: 0, behavior: 'smooth' }); await zz(300); await dHit('#view [data-act="ivf"]', ivFinish); await zz(400); }],
+    ['Система сравнила с остатками: недостача и излишек — в штуках и тенге', async () => { await dLook('.dlg .ivsum', 2400); await dLook('.dlg .ivl', 2400); }],
+    ['Проверили примерочные и склад — «Провести»: остатки исправлены, итог видит владелец', async () => { await dHit('.dlg [data-act="iva"]', ivApply); await zz(700); await dLook('#view .li', 2400); }]
+  ], () => `Пересчёт «${C.c.toLowerCase()}» проведён: найдены недостача и излишек, остатки исправлены`);
+}
+function demoAbc() {
+  demoRun([
+    ['Открываем «Анализ товара»: продажи за 30 дней по всем точкам и онлайн', async () => { S.abg = null; await onView('abc'); await dLook('#view .grid', 2400); }],
+    ['Лучшие модели по выручке и по прибыли — это не всегда одно и то же', () => dLook($$('#view .grid')[1], 2600)],
+    ['Как система делит товар на группы', () => dLook('#view .card.how', 2600)],
+    ['Хиты: немного моделей дают около половины выручки — им нельзя заканчиваться', async () => { await dHit('#view [data-act="abg"][data-arg="0"]'); await dLook('#view .tbl tbody tr', 2200); }],
+    ['Неликвид: лежит долго, в нём заморожены деньги', async () => { await dHit('#view [data-act="abg"][data-arg="3"]'); await dLook('#view .tbl tbody tr', 2200); }],
+    ['Уценяем на 20% — новая цена сразу на всех кассах', async () => { await dHit('#view [data-act="mkd"]'); await zz(900); }],
+    ['А что заказать — считает раздел «Дозаказ»', async () => { await onView('reorder'); await dLook('#view .card.how', 2400); }]
+  ], () => 'Видно, что приносит деньги, что дозаказать и что уценить');
+}
+function demoReo() {
+  demoRun([
+    ['Открываем «Дозаказ»: система сама считает, что закончится', async () => { await onView('reorder'); await dLook('#view .grid', 2200); }],
+    ['Формула: продажи в день × (срок поставки + запас) − остаток − то, что едет', () => dLook('#view .card.how', 2800)],
+    ['Выбираем запас после прихода: 30 дней', () => dHit('#view [data-act="rcv"][data-arg="30"]')],
+    ['Заказ разбит по поставщикам: срочно, пора заказать, не хватает размеров', () => dLook($('#view [data-act="ordv"]')?.closest('.card'), 2800)],
+    ['Нажимаем «Заявка в PDF» — готовый документ для поставщика', async () => { await dHit('#view [data-act="ordv"]'); await zz(2600); }],
+    ['Отправляем заявку поставщику в WhatsApp. Пока товар едет, система не закажет его повторно', async () => { await dLook('.dlg', 1800); closeM(); await zz(300); }]
+  ], () => 'Заявка поставщику готова за минуту — с размерами, количеством и суммой');
+}
+function demoOwn() {
+  demoRun([
+    ['«Обзор»: выручка за день, план и сравнение точек', async () => { await onView('dash'); await dLook('#view .grid', 2600); }],
+    ['«Касса и счета»: наличные в кассах, Kaspi и Halyk', async () => { await onView('cash'); await dLook('#view .grid', 2600); }],
+    ['Инкассации, недостачи и расходы продавцов', () => dLook($$('#view .card').find(c => c.querySelector('h3')?.textContent.startsWith('Инкассация')), 2600)],
+    ['«Команда»: кто сколько продал и сколько заявок обработал', async () => { await onView('team'); await dLook('#view .grid', 2600); }],
+    ['«Анализ товара»: хиты и неликвид', async () => { S.abg = null; await onView('abc'); await dLook('#view .grid', 2400); }],
+    ['«Инвентаризация»: недостачи по точкам и когда последний раз считали', async () => { S.iv = null; await onView('inv'); await dLook('#view .grid', 2600); }]
+  ], () => 'Весь контроль за 5 минут в день: деньги, люди и товар');
+}
+const GDM = {
+  sale: async () => { await asRole('sel', selPt()); demoSale(); },
+  del: async () => { await asRole('sel', LP); demoLead('del'); },
+  pick: async () => { await asRole('sel', LP); demoLead('shop'); },
+  xp: async () => { await asRole('sel', selPt()); demoXp(); },
+  inc: async () => { await asRole('sel', selPt()); demoInc(); },
+  inv: async () => { if (S.role !== 'wh') await asRole('sel', selPt()); S.iv = null; demoInv(); },
+  abc: async () => { if (S.role !== 'wh') await asRole('own'); demoAbc(); },
+  reo: async () => { if (S.role !== 'wh') await asRole('own'); demoReo(); },
+  own: async () => { await asRole('own'); demoOwn(); }
+};
+function guideDemo(id) { if (DEMO.on) return; DEMO.g = 1; demoCap('Готовим показ…', 0, 0, 1); GDM[id](); }
 
 /* ===== Действия ===== */
 let toastT;
@@ -2096,9 +2413,21 @@ const ACT = {
   payw: p => { S.pay = p; upCart(); },
   ckout: () => checkout(),
   tcan: () => { TP++; closeM(); toast(`${ic('alert', 16)}Оплата на терминале отменена — чек не пробит, корзина на месте`); },
-  dsale: () => demoSale(),
-  dlead: m => demoLead(m),
-  dstop: () => { DEMO.on = 0; demoCap(''); },
+  dsale: () => { DEMO.g = 0; demoSale(); },
+  dlead: m => { DEMO.g = 0; demoLead(m); },
+  gdemo: id => guideDemo(id),
+  ghelp: () => { demoCap(''); DEMO.g = 0; go('help'); },
+  gto: id => { const e = $('#g-' + id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  print: () => window.print(),
+  abg: a => { S.abg = a === 'all' ? null : +a; render(); },
+  mkd: i => { const p = PR[+i]; if (!p || p.mkd) return; p.p = Math.round(p.p * 0.8 / 100) * 100; p.mkd = 1; ev('own', 'Азамат', `уценил ${p.n} на 20%`); render(); toast(`${ic('tag', 16)}${esc(p.n)}: новая цена ${tg(p.p)} на всех кассах. Перепечатайте ценники`); },
+  ivs: () => ivStart(),
+  ivp: a => { const [i, k] = a.split('|').map(Number); ivAdd(i, k); },
+  ivz: i => { const iv = S.iv; if (!iv) return; PR[+i].sizes.forEach((z, k) => { delete iv.cnt[i + '|' + k]; }); S.ivf = +i; render(); },
+  ivx: () => { S.iv = null; S.ivq = ''; render(); toast(`${ic('alert', 16)}Пересчёт отменён — остатки не менялись`); },
+  ivf: () => ivFinish(),
+  iva: () => ivApply(),
+  dstop: () => { DEMO.on = 0; DEMO.g = 0; demoCap(''); },
   cinc: () => collectForm(),
   qadd: a => { const [i, k] = a.split('|').map(Number); addCart(i, k); if (S.pq) { S.pq = ''; const q = $('#pq'); if (q) q.value = ''; $('#pg').innerHTML = posTiles(); } focusScan(); },
   clp: id => pickCl(id),
@@ -2135,7 +2464,7 @@ const ACT = {
   lch: c => { S.lch = c; render(); },
   sel: id => { S.sel = id; render(); },
   pick: id => { S.sel = id; S.ch = 'Все'; go('ads'); },
-  off: id => { const c = crBy(id); c.on = !c.on; ev('own', 'Владелец', c.on ? `вернул в работу кампанию ${c.n}` : `пометил к остановке кампанию ${c.n}`); render(); toast(c.on ? `${ic('check', 16)}Кампания снова в работе` : `${ic('pause', 16)}Кампания помечена к остановке — таргетолог увидит`); },
+  off: id => { const c = crBy(id); c.on = !c.on; ev('own', 'Азамат', c.on ? `вернул в работу кампанию ${c.n}` : `пометил к остановке кампанию ${c.n}`); render(); toast(c.on ? `${ic('check', 16)}Кампания снова в работе` : `${ic('pause', 16)}Кампания помечена к остановке — таргетолог увидит`); },
   mv: id => {
     const l = LD.find(x => x.id === +id); if (!l) return;
     if (!l.mgr) return needSel('Откройте чат и выберите, кто из продавцов ведёт заявку');
