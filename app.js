@@ -1563,7 +1563,7 @@ VIEWS.reorder = function () {
   const { all, g } = reoGroups(), q = sum(all.map(r => r.q)), s = sum(all.map(r => r.sum)), u = all.filter(r => r.urg === 2).length;
   return `<div class="ph"><div><h1>Дозаказ</h1><p>Система сама смотрит продажи за 30 дней и считает, какие модели и размеры закончатся раньше, чем придёт новая партия. Заявка поставщику собирается в PDF одной кнопкой.</p></div>
       <div class="pa"><span class="sub">Запас после прихода</span><div class="chips">${RCV.map(d => chip(S.rcv === d, 'rcv', d, `${d} ${plw(d, 'день', 'дня', 'дней')}`)).join('')}</div></div></div>
-    <div class="grid k4">
+    <div class="grid k4 rk">
       ${kpi('Моделей к дозаказу', all.length, 'num', `${u ? `${u} — срочно, закончатся до поставки` : 'Срочных нет'}`, 'hero')}
       ${kpi('Вещей заказать', q, 'sht', `По ${Object.keys(g).length} ${plw(Object.keys(g).length, 'поставщику', 'поставщикам', 'поставщикам')}`)}
       ${kpi('Сумма по закупу', s, mF(s), `В рознице это ${money(sum(all.map(r => r.q * r.p.p)))}`)}
